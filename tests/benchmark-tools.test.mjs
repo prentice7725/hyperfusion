@@ -58,6 +58,11 @@ test('the report splits the window into worker, review, acceptance and other tim
  atomic(path.join(task,'acceptance-1-verify-1.json'),{at:at(21),duration_ms:60000,results:[{status:'pass'}]});
  atomic(path.join(task,'acceptance-1-finish-ignored.json'),{files:[]});
  atomic(path.join(task,'static-1-finish.json'),{at:at(36),results:[{status:'pass'}]});
+ // Gates: one held verdict the lead decided differently, one left open, and an autopilot stop at VERIFY that closed.
+ atomic(path.join(task,'shadow-1-c1.json'),{reason:'not_converging',round:1,proposed:'pass'});
+ atomic(path.join(task,'shadow-1-c1-decided.json'),{reason:'not_converging',round:1,proposed:'pass',actual:'redo',matched:false});
+ atomic(path.join(task,'shadow-1-c2.json'),{reason:'manual',round:1,proposed:'redo'});
+ atomic(path.join(task,'autopilot-x.json'),{reason:'VERIFY',events:[{round:1,phase:'VERIFY'}]});
  atomic(controlPath(p.repo,'metrics','HF-B01.json'),{arm:'hyperfusion',success:true,started_at:at(0),controller_ended_at:at(60),ended_at:at(61),
   lead_usage:{message_count:12},lead_weighted_usage:{input_equivalent:123456.7},quality:{hidden_passed:true,hidden_failed:[]},scope_violations:0});
  const files=findTrials([path.join(f.temp,'rep')]);
@@ -67,8 +72,11 @@ test('the report splits the window into worker, review, acceptance and other tim
  assert.deepEqual([r.window_ms,r.implement_ms,r.review_ms,r.acceptance_ms,r.other_ms].map(ms=>ms/60000),[60,20,10,5,25]);
  assert.equal(r.acceptance_unknown,1,'the static record without duration_ms is reported, not guessed');
  assert.deepEqual([r.lead_input_equivalent,r.lead_messages,r.rounds,r.reviews,r.stalls,r.max_gap_ms],[123457,12,1,1,1,11*60000]);
+ assert.deepEqual(r.gates.map(g=>[g.kind,g.proposed,g.actual,g.matched]),[['not_converging','pass','redo',false],['verify','verify','verify',true]]);
+ assert.equal(r.gates_undecided,1);
  const table=formatReport([r,{status:'no_metric',case_id:'HF-L09',phase:'EXECUTING',file:'x.prepare.json'}],{rounds:true});
- assert.match(table,/\| HF-B01 \| hyperfusion \| 123K \| 12 \| 60\.0 \| 20\.0 \| 10\.0 \| 5\.0\* \| 25\.0 \| 1 \| 1 \| pass \| 1 \(11\.0\) \|/);
+ assert.match(table,/\| HF-B01 \| hyperfusion \| 123K \| 12 \| 60\.0 \| 20\.0 \| 10\.0 \| 5\.0\* \| 25\.0 \| 1 \| 1 \| pass \| 1 \(11\.0\) \| 1\/2 \(\+1 open\) \|/);
+ assert.match(table,/gate r1 not_converging +proposed pass lead redo DIFFERENT/);
  assert.match(table,/HF-L09: no_metric \(phase EXECUTING\)/);
  assert.match(table,/WOULD STOP/);
 });

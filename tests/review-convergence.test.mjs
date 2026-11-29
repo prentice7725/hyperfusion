@@ -6,6 +6,7 @@ import {fixture} from './support.mjs';
 import {run,nonConverging} from '../scripts/fusion-state.mjs';
 import {consult} from '../scripts/executor-bridge.mjs';
 import {REVIEW_CONVERGENCE_LIMIT} from '../scripts/executor-config.mjs';
+import {controlPath} from '../scripts/control-dir.mjs';
 
 // L01 run 10: one delegated reviewer rejected AC2 in 16 rounds across six workers, each time with a new edge case.
 const rejection=(round,owner,blocking,extra={})=>({verdict:'redo',owner,round,blocking_criteria:blocking,consult_id:'c'+round,...extra});
@@ -113,4 +114,29 @@ test('a rejection that is not held needs no unmet_stated_items; follow_ups are v
  assert.throws(()=>run(f.root,'review',leadReview('pass',{follow_ups:['']})),/Invalid follow_ups/);
  assert.throws(()=>run(f.root,'review',leadReview('pass',{follow_ups:Array(21).fill('x')})),/Invalid follow_ups/);
  assert.equal(run(f.root,'review',leadReview('redo')).phase,'REDO');
+});
+
+// Shadow proposals: what the controller would have decided at a held verdict, compared with the lead's decision.
+// Measured before any kind of held verdict is handed to the controller.
+const shadows=(f,suffix)=>{const dir=controlPath(f.root,'tasks',f.state().task_id);return fs.readdirSync(dir).filter(x=>x.startsWith('shadow-')&&x.endsWith(suffix)).map(x=>JSON.parse(fs.readFileSync(path.join(dir,x),'utf8')));};
+test('a held rejection records the controller\'s proposal outside the state, and the lead\'s pass is compared with it',async t=>{
+ const {f}=await stuck(t);
+ const [p]=shadows(f,'.json').filter(x=>x.proposed);
+ assert.equal(p.reason,'not_converging');
+ assert.equal(p.acceptance_passed,true);
+ assert.equal(p.delegated_verdict,'redo');
+ assert.equal(p.proposed,'pass','acceptance passed on this tree, so the remaining findings would become follow_ups');
+ assert.doesNotMatch(JSON.stringify(run(f.root,'status',{})),/shadow|"proposed"/,'the lead does not see the proposal');
+ assert.throws(()=>run(f.root,'review',leadReview('redo')),/NOT_CONVERGING/);
+ assert.deepEqual(shadows(f,'-decided.json'),[],'a refused review settles nothing');
+ run(f.root,'review',leadReview('pass',{follow_ups:['AC1: multiline values']}));
+ const [d]=shadows(f,'-decided.json');
+ assert.deepEqual([d.proposed,d.actual,d.decided_by,d.matched],['pass','pass','lead',true]);
+});
+
+test('a lead that sends a held rejection back disagrees with a pass proposal',async t=>{
+ const {f}=await stuck(t);
+ run(f.root,'review',{adopt:true,unmet_stated_items:['AC1: a.txt must say fixed']});
+ const [d]=shadows(f,'-decided.json');
+ assert.deepEqual([d.proposed,d.actual,d.decided_by,d.matched],['pass','redo','lead-adopt',false]);
 });

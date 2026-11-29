@@ -76,6 +76,17 @@ autopilot은 이때 `AUTOPILOT_PENDING_REVIEW`로 멈추고, 어떤 기준이 �
 
 배경: L01 run 10에서 Sol 한 명이 16라운드 연속으로 AC2를 반려했다. 매번 비밀값 가림(redaction)의 새 우회 경우였고, 일꾼 여섯이 돌아가며 고쳤다. 결과는 19라운드, 179분, 리드 2.2M이었다. 이 보류를 넣은 run 11에서는 5라운드부터 리드에게 넘어갔다. 그런데 리드가 AC1의 새 신호 유형마다 자기 판정으로 일곱 번 다시 돌려보냈다. 결과는 12라운드, 106분, 1.31M이었다. 그래서 다시 돌려보낼 때는 brief의 항목을 대야 하고, 범위 밖 지적은 `follow_ups`로 남기게 했다. adaptive는 원래 같은 기준이 두 번 반려되면 반려 위임을 쓰지 않고 리드 게이트로 간다.
 
+### 보류 판정의 그림자 제안 (측정만)
+
+위임 판정이 리드에게 보류되면 컨트롤러는 자기라면 무엇을 골랐을지 작업 폴더의 `shadow-<라운드>-<상담 ID>.json`에 적는다. 리드가 `review`(채택 포함)나 `lead-decision`으로 정하면 그 판정을 `shadow-…-decided.json`에 적고 제안과 비교한다. 판정을 대신하지 않는다. 어떤 종류의 보류를 컨트롤러에 넘겨도 되는지 정하기 전에, 그 일치율을 재는 기록이다. `tools/benchmark-report.mjs`가 과제마다 "Gates matched"로 센다.
+- 규칙(`shadow-v1`):
+  - 근거 없는 반려(`rejection_without_evidence`)와 수렴하지 않는 반려(`not_converging`)는 이번 라운드의 수용 테스트가 현재 트리에서 통과했으면 pass를 제안한다. 남은 지적은 `follow_ups`로 돌린다. 통과하지 않았으면 위임 판정을 그대로 제안한다.
+  - 위험 경로의 pass(`risk_paths`)와 `auto_apply:false`로 보류된 판정(`manual`)은 위임 판정을 그대로 제안한다.
+- 일치 여부는 통과냐 되돌림이냐로만 본다. redo, alternative, decision은 모두 되돌림이다.
+- 제안은 상태 파일에 넣지 않는다. `status`는 상태를 통째로 보여 주는데, 리드가 제안을 보고 따라가면 일치율이 부풀려진다.
+- 판정이 거절되면(`NOT_CONVERGING` 등) 아무것도 적지 않는다. 기록이 실패해도 컨트롤러 동작은 그대로 진행한다.
+- 보고서는 오토파일럿이 VERIFY에서 멈춘 것도 게이트로 센다. 제안은 verify이고, 과제가 VERIFY의 수용 실패(`review-<라운드>-verify.json`) 없이 닫히면 일치로 본다.
+
 ## 옵트인 Adaptive Review (`review.strategy: "lead-gated-adaptive"`)
 
 `strategy`가 없으면 위 위임 리뷰가 그대로다. 실패한 리뷰어의 다음 후보, `auto_apply`, 라운드당 재시도 상한도 바뀌지 않는다. `strategy`가 켜지면 `auto_apply`와 `review {"adopt":true}`는 판정을 적용하지 않는다.
