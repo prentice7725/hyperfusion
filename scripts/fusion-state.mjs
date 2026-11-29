@@ -949,6 +949,42 @@ export function nonConverging(s,verdict,blocking) {
     history:hit.slice(-6).map(r=>({round:r.round,owner:r.owner,blocking_criteria:(r.blocking_criteria??[]).map(x=>String(x).slice(0,200))}))};
 }
 
+// 그림자 제안: 위임 판정이 리드에게 보류될 때 컨트롤러라면 무엇을 골랐을지 적어 두고, 리드가 정하면 비교한다.
+// 리드 결정을 대신하지 않는다. 자동으로 넘길 종류를 고르기 전에 일치율을 재는 기록이다(tools/benchmark-report.mjs가 센다).
+// status는 상태 전체를 보여 주므로 상태에 넣지 않고 작업 폴더 파일로만 둔다(리드가 제안을 보고 따라가면 일치율이 부풀려진다).
+// 규칙: 위험 경로의 pass와 auto_apply가 꺼져 보류된 판정은 위임 판정을 그대로 따른다. 근거 없는 반려와 수렴하지 않는 반려는
+// 이번 라운드 수용 테스트가 현재 트리에서 통과했으면 pass(남은 지적은 follow_ups), 아니면 위임 판정을 따른다.
+const SHADOW_RULE='shadow-v1';
+const shadowName=(s,consultId,decided=false)=>`shadow-${s.iteration}-${consultId}${decided?'-decided':''}.json`;
+// 측정 기록이므로 쓰다가 실패해도 컨트롤러 동작은 그대로 간다.
+function writeShadow(c,reason,delegated) {
+  try{writeShadowRecord(c,reason,delegated);}catch{}
+}
+function writeShadowRecord(c,reason,delegated) {
+  const s=c.s,acc=s.acceptance;
+  if(!delegated.consult_id)return;
+  const accepted=acc?.round===s.iteration&&acc.status==='pass'&&acc.quiescent===true&&acc.tree_digest===s.post_digest;
+  const follow=['rejection_without_evidence','not_converging'].includes(reason)&&accepted;
+  c.art(shadowName(s,delegated.consult_id),{rule:SHADOW_RULE,round:s.iteration,owner:s.owner,reason,consult_id:delegated.consult_id,
+    reviewed_by:delegated.reviewed_by,delegated_verdict:delegated.verdict,acceptance_passed:accepted,
+    proposed:follow?'pass':delegated.verdict,
+    basis:follow?'acceptance passed on this tree; the remaining findings become follow_ups':'adopt the delegated verdict',at:new Date().toISOString()});
+}
+// 리드의 판정을 제안과 비교해 적는다. 일치는 통과냐 되돌림이냐로 본다(redo와 alternative는 둘 다 되돌림).
+// id는 판정을 적용하기 전에 읽어 둔다(applyReview가 pending_review를 비운다). 적용이 실패하면 부르지 않는다.
+function settleShadow(c,id,actual,by) {
+  try{settleShadowRecord(c,id,actual,by);}catch{}
+}
+function settleShadowRecord(c,id,actual,by) {
+  const s=c.s;
+  if(!id)return;
+  const proposal=c.optional(shadowName(s,id));
+  if(!proposal||c.optional(shadowName(s,id,true)))return;
+  const passOf=v=>v==='pass'||v==='APPROVE';
+  c.art(shadowName(s,id,true),{rule:proposal.rule,round:s.iteration,reason:proposal.reason,consult_id:id,proposed:proposal.proposed,
+    actual,decided_by:by,matched:passOf(proposal.proposed)===passOf(actual),at:new Date().toISOString()});
+}
+
 // 위임 리뷰어의 결과를 판정으로 바꿔 적용한다.
 function applyDelegatedReview(c,open,member,result) {
   const s=c.s;
@@ -975,12 +1011,14 @@ function applyDelegatedReview(c,open,member,result) {
   const risk=roundRisk(c);
   if(verdict==='pass'&&risk.length){
     s.pending_review={...delegated,risk_paths:risk};
+    writeShadow(c,'risk_paths',delegated);
     return {status:'pending',reason:'risk_paths',risk_paths:risk,
       next_action:'read the diff of the risky files yourself; review {"adopt":true} to apply the pass, or give your own verdict'};
   }
   // 위치가 있는 blocker·major 지적이 없는 반려는 auto_apply여도 바로 적용하지 않고 리드에게 넘긴다.
   if(!evidence){
     s.pending_review={...delegated,evidence:false};
+    writeShadow(c,'rejection_without_evidence',delegated);
     return {status:'pending',reason:'rejection_without_evidence',
       next_action:'read the findings; review {"adopt":true} to apply the rejection anyway, or give your own verdict'};
   }
@@ -989,12 +1027,14 @@ function applyDelegatedReview(c,open,member,result) {
   const stuck=nonConverging(s,verdict,blocking);
   if(stuck){
     s.pending_review={...delegated,not_converging:stuck};
+    writeShadow(c,'not_converging',delegated);
     return {status:'pending',reason:'not_converging',criteria:stuck.criteria,history:stuck.history,
       decision_rule:'Judge each finding against the success criteria as written. If every item the brief names is met and the findings are further cases it does not name, pass and list them in follow_ups. Send it back only for a named item that is still unmet or a regression, and list those in unmet_stated_items.',
       next_action:`delegated reviews already rejected ${stuck.criteria.join(', ')} in ${stuck.rounds} earlier rounds and are not converging: read the findings and the diff yourself. Pass with follow_ups when only cases the brief does not name remain; send it back (review {"adopt":true} or your own verdict) only with unmet_stated_items naming the brief's unmet items`};
   }
   if(!s.configuration.review.auto_apply){
     s.pending_review=delegated;
+    writeShadow(c,'manual',delegated);
     return {status:'pending',next_action:'review with {"adopt":true} or your own verdict'};
   }
   try{
@@ -1634,7 +1674,10 @@ function review(c,input) {
   }
   if(input.adopt===true){
     if(!c.s.pending_review)throw Error('No pending delegated review to adopt');
-    return applyReview(c,{...c.s.pending_review,adopted_by_lead:true,...(stuck?{unmet_stated_items:input.unmet_stated_items}:{})});
+    const held=c.s.pending_review;
+    const out=applyReview(c,{...held,adopted_by_lead:true,...(stuck?{unmet_stated_items:input.unmet_stated_items}:{})});
+    settleShadow(c,held.consult_id,held.verdict,'lead-adopt');
+    return out;
   }
   const overridden=c.s.pending_review
     ?{overrode:c.s.pending_review.reviewed_by,overrode_verdict:c.s.pending_review.verdict}
@@ -1644,7 +1687,10 @@ function review(c,input) {
     const implementer=s.owner??'lead',cfg=s.configuration;
     if(!independent(memberFamilyOf(cfg,'lead'),memberFamilyOf(cfg,implementer)))throw Error(`SAME_FAMILY_REVIEW: this task has no acceptance_commands and the lead shares the implementer's model family (${implementer}: ${memberFamilyOf(cfg,implementer)}); the lead's own pass is not independent evidence. Run delegate-review with a reviewer from another family, or give a redo/alternative/decision verdict yourself`);
   }
-  return applyReview(c,{...input,reviewed_by:'lead',...overridden});
+  const heldId=c.s.pending_review?.consult_id;
+  const out=applyReview(c,{...input,reviewed_by:'lead',...overridden});
+  settleShadow(c,heldId,input.verdict,'lead');
+  return out;
 }
 
 function decide(c,input) {
@@ -2023,6 +2069,7 @@ function leadDecision(c,input) {
       owner:s.owner,round:s.iteration,findings:records.flatMap(r=>Array.isArray(r.findings)?r.findings:[])
     });
   }
+  settleShadow(c,s.pending_review?.consult_id,normalized,'lead-decision');
   s.pending_review=null;
   s.phase=phase;
   c.save();
