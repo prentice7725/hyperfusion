@@ -210,6 +210,41 @@ test('next prefers autopilot at any difficulty once acceptance commands were pro
  assert.equal(run(f.root,'next',{}).prefer,undefined);
 });
 
+// 2026-11-29 L02 rep 4: autopilot stopped after round 1 and the lead drove rounds 2-8 by hand (76 lead messages, 966K of 1150K).
+test('after the lead steps in, next hands the round back to autopilot in EXECUTING, REVIEW and REDO',t=>{
+ const f=fixture(t,{initialize:false});
+ const mark=path.join(f.temp,'green');
+ // The lead's begin carries the init brief, acceptance commands included; autopilot refuses a round brief without them.
+ f.brief.acceptance_commands=[`node -e "process.exit(require('fs').existsSync(process.argv[1])?0:1)" "${mark}"`];
+ run(f.root,'init',{...f.brief,executor:'grok'});
+ assert.equal(f.state().acceptance_baseline.status,'red');
+ f.begin();
+ let n=run(f.root,'next',{});
+ assert.equal(n.phase,'EXECUTING');
+ assert.equal(n.action,'autopilot','a round the lead began itself is run by autopilot from the worker on');
+ assert.match(n.note,/After you answer a lead gate/);
+ assert.ok(n.fallback?.run?.args?.length,'the manual bridge stays as the fallback');
+ fs.writeFileSync(mark,'1');
+ f.finish();
+ n=run(f.root,'next',{});
+ assert.equal(n.phase,'REVIEW');
+ assert.equal(n.action,'autopilot');
+ f.review('redo');
+ n=run(f.root,'next',{});
+ assert.equal(n.phase,'REDO');
+ assert.equal(n.prefer?.action,'autopilot');
+ assert.match(n.prefer.note,/@review.*begin with lead_feedback first, then autopilot/);
+ assert.match(n.then,/run autopilot/);
+});
+
+test('next does not offer autopilot for a lead takeover round',t=>{
+ const f=fixture(t,{initialize:false});
+ run(f.root,'init',{...f.brief,executor:'grok',acceptance_commands:['node -e "process.exit(1)"']});
+ const s=f.state();s.owner='lead';s.phase='EXECUTING';s.writer={token:'x'};
+ fs.writeFileSync(path.join(f.control,'state.json'),JSON.stringify(s));
+ assert.notEqual(run(f.root,'next',{}).action,'autopilot');
+});
+
 test('next in a classic task points to review, and after a rejection to begin with the review findings',t=>{
  const f=fixture(t);f.begin();f.finish();
  let n=run(f.root,'next',{});
