@@ -91,6 +91,31 @@ test('a lead recovery of a round that ended without a result starts the next rou
  assert.notEqual(f.state().sessions.grok,first);
 });
 
+test('the round after an unfinished round that changed the tree is told what that round left',async t=>{
+ // 2026-11-30 rep 4 L03: Grok timed out after making the fixes; the next round got the same findings, re-checked for 37 minutes and changed nothing.
+ const f=setup(t,{delegation:null});f.mode('fail-once');
+ f.begin();
+ await assert.rejects(execute(f.root,{proveQuiescence:true}),/exited with code 2/);
+ fs.writeFileSync(path.join(f.root,'a.txt'),'half-done edit');
+ run(f.root,'recover',{token:f.state().writer.token,quiescent:true,reason:'grok timed out; processes stopped'});
+ f.begin();
+ const [note,...rest]=read(task(f,'brief-2.json')).lead_feedback;
+ assert.match(note,/^Controller note: round 1 \(grok\) ended without a result \(.+\) after changing a\.txt\. Those changes are still in the tree/);
+ // The stand-in run records no end reason, so the exit code stands in (L03 recorded "Executor timeout").
+ assert.match(note,/ended without a result \(exit code 2\)/);
+ assert.match(note,/Run only the acceptance commands in this brief/);
+ assert.ok(rest.length>0,'the lead orders follow the note');
+});
+
+test('an unfinished round that changed nothing adds no note',async t=>{
+ const f=setup(t,{delegation:null});f.mode('fail-once');
+ f.begin();
+ await assert.rejects(execute(f.root,{proveQuiescence:true}),/exited with code 2/);
+ run(f.root,'recover',{token:f.state().writer.token,quiescent:true,reason:'grok timed out; processes stopped'});
+ f.begin();
+ assert.ok(!read(task(f,'brief-2.json')).lead_feedback.some(x=>typeof x==='string'&&x.startsWith('Controller note')));
+});
+
 test('a failure after the worker changed the tree is not recovered automatically',async t=>{
  const f=setup(t);f.mode('always-fail');
  f.begin();

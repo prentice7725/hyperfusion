@@ -76,6 +76,8 @@ test('the third delegated rejection of the same criterion waits for the lead eve
  assert.deepEqual(last.criteria,['AC1']);
  assert.match(last.next_action,/follow_ups/);
  assert.match(last.decision_rule,/item the brief names/);
+ // 2026-11-30 rep 4 L05: the lead passed a CRLF finding as "not named" though AC2 covered every file the round changed.
+ assert.match(last.decision_rule,/not a new case just because its trigger/);
  const s=f.state();
  assert.equal(s.phase,'REVIEW');
  assert.deepEqual(s.pending_review.not_converging.criteria,['AC1']);

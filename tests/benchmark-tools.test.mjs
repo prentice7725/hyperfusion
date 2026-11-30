@@ -79,4 +79,14 @@ test('the report splits the window into worker, review, acceptance and other tim
  assert.match(table,/gate r1 not_converging +proposed pass lead redo DIFFERENT/);
  assert.match(table,/HF-L09: no_metric \(phase EXECUTING\)/);
  assert.match(table,/WOULD STOP/);
+ // 2026-11-30 rep 4 L05: the lead passed a not_converging gate that Sol had rightly rejected; the shadow proposal agreed
+ // and hidden AC2 failed. A passing gate in a hidden-failure case is flagged, so agreement is not read as safety.
+ assert.equal(r.gates_hidden_fail,0);
+ atomic(controlPath(p.repo,'metrics','HF-B01.json'),{arm:'hyperfusion',success:true,started_at:at(0),controller_ended_at:at(60),ended_at:at(61),
+  lead_usage:{message_count:12},lead_weighted_usage:{input_equivalent:1},quality:{hidden_passed:false,hidden_failed:['AC2']},scope_violations:0});
+ const failed=trialReport(files[0]);
+ assert.deepEqual(failed.gates.map(g=>g.hidden_fail),[false,true],'the redo gate let nothing through; the verify gate did');
+ const flagged=formatReport([failed],{rounds:true});
+ assert.match(flagged,/\| 1\/2 \(\+1 open\) \(1 passed, hidden FAIL\) \|/);
+ assert.match(flagged,/gate r1 verify +proposed verify lead verify match \(hidden FAIL\)/);
 });
