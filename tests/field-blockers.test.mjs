@@ -205,15 +205,32 @@ test('a failed report with a failing acceptance run and no lead question returns
  assert.equal(s.reviews.length,1,'only the first failed round was returned automatically');
 });
 
-test('a failed report that asks the lead, or passes acceptance, is not returned automatically',t=>{
+test('a failed report that asks the lead is not returned automatically',t=>{
  const asks=fixture(t);asks.brief.acceptance_commands=[CHECK];
  asks.begin();fs.writeFileSync(path.join(asks.root,'a.txt'),'half done');
  asks.finish({...failedReport(asks,['a.txt']),needs_lead_decision:true});
  assert.equal(asks.state().phase,'REVIEW');assert.equal(asks.state().reviews.length,0);
- const passes=fixture(t);passes.brief.acceptance_commands=[CHECK];
- passes.begin();fs.writeFileSync(path.join(passes.root,'a.txt'),'fixed');
- passes.finish(failedReport(passes,['a.txt']));
- assert.equal(passes.state().phase,'REVIEW');assert.equal(passes.state().acceptance.status,'pass');assert.equal(passes.state().reviews.length,0);
+});
+
+// 2026-11-29 rep 4 L02 round 1: Terra reported failed ("fixed member names remain") while acceptance passed, and autopilot
+// stopped for the lead. The worker's own report becomes the order, once; nothing is approved.
+test('a failed report with passing acceptance returns to the same worker once with its own report as the order',t=>{
+ const f=fixture(t);f.brief.acceptance_commands=[CHECK];
+ f.begin();fs.writeFileSync(path.join(f.root,'a.txt'),'fixed');
+ f.finish({...failedReport(f,['a.txt']),summary:'Part one is done; the controller still has fixed names'});
+ let s=f.state();
+ assert.equal(s.phase,'REDO');assert.equal(s.acceptance.status,'pass');
+ const order=s.reviews.at(-1);
+ assert.equal(order.reviewed_by,'controller');assert.equal(order.worker_status,'failed');assert.equal(order.verdict,'redo');
+ assert.match(order.blocking_criteria[0],/^Unfinished by the worker's own report: Part one is done; the controller still has fixed names the acceptance run was interrupted/);
+ f.begin({lead_feedback:'@review'});
+ assert.equal(f.state().owner,s.owner);
+ assert.match(read(path.join(f.control,'tasks',f.brief.task_id,'brief-2.json')).lead_feedback.join(' '),/still has fixed names/);
+ // A second failed report in a row waits for the lead.
+ fs.writeFileSync(path.join(f.root,'a.txt'),'fixed again');
+ f.finish(failedReport(f,['a.txt']));
+ s=f.state();
+ assert.equal(s.phase,'REVIEW');assert.equal(s.reviews.length,1);
 });
 
 test('an incomplete result with no change runs no acceptance',t=>{

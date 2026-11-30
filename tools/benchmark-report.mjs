@@ -12,6 +12,7 @@
 //   other      everything else: the lead thinking and reading, controller steps, waits
 //
 // Gate proposals: at each lead gate, what the controller would have decided and whether the lead agreed.
+// A gate that let the work through (pass, approve, verify) in a case whose hidden tests failed is flagged "hidden FAIL".
 //   held delegated verdicts  shadow-<round>-<consult>.json and its -decided.json (fusion-state.mjs writeShadow/settleShadow)
 //   VERIFY stops             an autopilot journal that stopped at VERIFY; the proposal is to verify, and it matched when
 //                            the task closed with no acceptance failure at VERIFY (review-<round>-verify.json)
@@ -82,6 +83,9 @@ export function trialReport(prepareFile) {
   const back=files.includes(`review-${round}-verify.json`);
   gates.push({kind:'verify',round,proposed:'verify',actual:back?'redo':metric.success?'verify':'unknown',matched:!back&&metric.success===true});
  }
+ // A gate that let the work through in a case whose hidden tests failed: agreement there is not evidence the rule is safe.
+ const hiddenFailed=metric.quality?.hidden_passed===false;
+ for(const g of gates)g.hidden_fail=hiddenFailed&&PASSING.has(String(g.actual).toLowerCase());
  const window=t1-t0;
  const implementMs=covered(runs.filter(r=>r.kind==='implement').map(r=>[r.start,r.end]),t0,t1);
  const reviewMs=covered(runs.filter(r=>r.kind==='review').map(r=>[r.start,r.end]),t0,t1);
@@ -94,27 +98,29 @@ export function trialReport(prepareFile) {
   other_ms:Math.max(0,window-workerMs-acceptanceMs),rounds:runs.filter(r=>r.kind==='implement').length,reviews:runs.filter(r=>r.kind==='review').length,
   hidden_passed:metric.quality?.hidden_passed??null,hidden_failed:metric.quality?.hidden_failed??[],scope_violations:metric.scope_violations??null,
   stalls:runs.filter(r=>r.stall).length,max_gap_ms:Math.max(0,...runs.map(r=>r.max_gap_ms??0)),
-  gates,gates_matched:gates.filter(g=>g.matched).length,gates_undecided:undecided,runs};
+  gates,gates_matched:gates.filter(g=>g.matched).length,gates_undecided:undecided,gates_hidden_fail:gates.filter(g=>g.hidden_fail).length,runs};
 }
 
+const PASSING=new Set(['pass','approve','verify']);
 const min=ms=>ms===null||ms===undefined?'-':(ms/60000).toFixed(1);
 // matched/decided, plus proposals the lead never settled (the task ended another way).
-const gateCell=(m,n,open)=>`${m}/${n}${open?` (+${open} open)`:''}`;
+// A gate that passed the work in a case whose hidden tests failed is flagged, matched or not.
+const gateCell=(m,n,open,wrong)=>`${m}/${n}${open?` (+${open} open)`:''}${wrong?` (${wrong} passed, hidden FAIL)`:''}`;
 const k=n=>n===null||n===undefined?'-':`${Math.round(n/1000)}K`;
 
 export function formatReport(rows,{rounds=false}={}) {
  const done=rows.filter(r=>r.status==='recorded');
  const lines=['| Case | Arm | Lead IE | Msgs | Window min | Implement | Review | Acceptance | Other | Rounds | Reviews | Hidden | Stalls (longest quiet min) | Gates matched |','|---|---|---|---|---|---|---|---|---|---|---|---|---|---|'];
- for(const r of done)lines.push(`| ${r.case_id} | ${r.arm} | ${k(r.lead_input_equivalent)} | ${r.lead_messages??'-'} | ${min(r.window_ms)} | ${min(r.implement_ms)} | ${min(r.review_ms)} | ${min(r.acceptance_ms)}${r.acceptance_unknown?'*':''} | ${min(r.other_ms)} | ${r.rounds} | ${r.reviews} | ${r.hidden_passed===null?'-':r.hidden_passed?'pass':'FAIL '+r.hidden_failed.join(', ')} | ${r.stalls} (${min(r.max_gap_ms)}) | ${gateCell(r.gates_matched,r.gates.length,r.gates_undecided)} |`);
+ for(const r of done)lines.push(`| ${r.case_id} | ${r.arm} | ${k(r.lead_input_equivalent)} | ${r.lead_messages??'-'} | ${min(r.window_ms)} | ${min(r.implement_ms)} | ${min(r.review_ms)} | ${min(r.acceptance_ms)}${r.acceptance_unknown?'*':''} | ${min(r.other_ms)} | ${r.rounds} | ${r.reviews} | ${r.hidden_passed===null?'-':r.hidden_passed?'pass':'FAIL '+r.hidden_failed.join(', ')} | ${r.stalls} (${min(r.max_gap_ms)}) | ${gateCell(r.gates_matched,r.gates.length,r.gates_undecided,r.gates_hidden_fail)} |`);
  if(done.length>1){
   const sum=key=>done.reduce((s,r)=>s+(r[key]??0),0);
-  lines.push(`| **Total** | | ${k(sum('lead_input_equivalent'))} | ${sum('lead_messages')} | ${min(sum('window_ms'))} | ${min(sum('implement_ms'))} | ${min(sum('review_ms'))} | ${min(sum('acceptance_ms'))} | ${min(sum('other_ms'))} | ${sum('rounds')} | ${sum('reviews')} | ${done.filter(r=>r.hidden_passed).length}/${done.filter(r=>r.hidden_passed!==null).length} | ${sum('stalls')} | ${gateCell(sum('gates_matched'),done.reduce((s,r)=>s+r.gates.length,0),sum('gates_undecided'))} |`);
+  lines.push(`| **Total** | | ${k(sum('lead_input_equivalent'))} | ${sum('lead_messages')} | ${min(sum('window_ms'))} | ${min(sum('implement_ms'))} | ${min(sum('review_ms'))} | ${min(sum('acceptance_ms'))} | ${min(sum('other_ms'))} | ${sum('rounds')} | ${sum('reviews')} | ${done.filter(r=>r.hidden_passed).length}/${done.filter(r=>r.hidden_passed!==null).length} | ${sum('stalls')} | ${gateCell(sum('gates_matched'),done.reduce((s,r)=>s+r.gates.length,0),sum('gates_undecided'),sum('gates_hidden_fail'))} |`);
  }
  if(done.some(r=>r.acceptance_unknown))lines.push('','\\* Some acceptance records have no duration_ms (written before 2026-11-28); their time is counted in Other.');
  for(const r of rows.filter(r=>r.status!=='recorded'))lines.push('',`${r.case_id??r.file}: ${r.status}${r.phase?` (phase ${r.phase})`:''} — ${r.file}`);
  if(rounds)for(const r of done){
   lines.push('',`${r.case_id} ${r.arm}`);
-  for(const g of r.gates)lines.push(`  gate r${g.round} ${g.kind.padEnd(26)} proposed ${g.proposed} lead ${g.actual} ${g.matched?'match':'DIFFERENT'}`);
+  for(const g of r.gates)lines.push(`  gate r${g.round} ${g.kind.padEnd(26)} proposed ${g.proposed} lead ${g.actual} ${g.matched?'match':'DIFFERENT'}${g.hidden_fail?' (hidden FAIL)':''}`);
   for(const x of r.runs)lines.push(`  ${new Date(x.start).toISOString().slice(11,19)} ${x.kind.padEnd(9)} ${x.tag.padEnd(16)} ${String(x.executor).padEnd(8)} ${min(x.ms).padStart(5)} min${x.stall?' WOULD STOP':''}${x.max_gap_ms?` quiet ${min(x.max_gap_ms)}`:''}`);
  }
  return lines.join('\n');

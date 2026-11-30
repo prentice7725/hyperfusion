@@ -1029,8 +1029,8 @@ function applyDelegatedReview(c,open,member,result) {
     s.pending_review={...delegated,not_converging:stuck};
     writeShadow(c,'not_converging',delegated);
     return {status:'pending',reason:'not_converging',criteria:stuck.criteria,history:stuck.history,
-      decision_rule:'Judge each finding against the success criteria as written. If every item the brief names is met and the findings are further cases it does not name, pass and list them in follow_ups. Send it back only for a named item that is still unmet or a regression, and list those in unmet_stated_items.',
-      next_action:`delegated reviews already rejected ${stuck.criteria.join(', ')} in ${stuck.rounds} earlier rounds and are not converging: read the findings and the diff yourself. Pass with follow_ups when only cases the brief does not name remain; send it back (review {"adopt":true} or your own verdict) only with unmet_stated_items naming the brief's unmet items`};
+      decision_rule:'Judge each finding against the success criteria as written. If every item the brief names is met and the findings are further cases it does not name, pass and list them in follow_ups. Send it back only for a named item that is still unmet or a regression, and list those in unmet_stated_items. A finding is not a new case just because its trigger (a platform, a git setting, an encoding) goes unmentioned: if the words of the criterion cover the input (every file, any deletion, each round) and the finding shows ordinary input handled wrong, that named item is unmet. A finding raised in an earlier round too is usually a named item.',
+      next_action:`delegated reviews already rejected ${stuck.criteria.join(', ')} in ${stuck.rounds} earlier rounds and are not converging: read the findings and the diff yourself and apply decision_rule. Pass with follow_ups when only cases the brief does not name remain; send it back (review {"adopt":true} or your own verdict) only with unmet_stated_items naming the brief's unmet items`};
   }
   if(!s.configuration.review.auto_apply){
     s.pending_review=delegated;
@@ -1052,6 +1052,26 @@ function applyDelegatedReview(c,open,member,result) {
 }
 
 // ── 일꾼 투입 ───────────────────────────────────────────────────────
+
+// 2026-11-30 rep 4 L03: Grok round 3 made the fixes, then waited on extra test files until the 40-minute timeout and
+// returned no result. Round 4 got the same findings with no word about the tree, re-checked everything for 37 minutes
+// and changed nothing. The note names what the unfinished round left so the next worker starts from it.
+// Only a round with no result counts: a result, even a failed one, already tells the lead what was done.
+const UNFINISHED_FILES=20;
+function unfinishedRoundNote(c,start) {
+  const s=c.s,n=s.iteration;
+  if(n<1||c.optional(`result-${n}.json`))return null;
+  const base=c.optional(`base-${n}.json`);
+  if(!base?.files)return null;
+  const changed=changes(base,start);
+  if(!changed.length)return null;
+  const run=c.optional(`envelope-${n}.json`);
+  const reason=String(run?.reason??(Number.isInteger(run?.exit?.code)?`exit code ${run.exit.code}`:'no run record')).replace(/\s+/g,' ').slice(0,120);
+  const shown=changed.slice(0,UNFINISHED_FILES),more=changed.length-shown.length;
+  return `Controller note: round ${n} (${s.owner}) ended without a result (${reason}) after changing ${shown.join(', ')}${more?` and ${more} more`:''}. `
+    +'Those changes are still in the tree. Read them first and finish from there; do not start over or re-verify work that is already done. '
+    +'Run only the acceptance commands in this brief, not other test files: a long test run is what ended that round.';
+}
 
 function begin(c,input) {
   const s=c.s;
@@ -1149,6 +1169,9 @@ function begin(c,input) {
     if(!items.length)throw Error('Last review has no findings or blocking criteria to forward; write lead_feedback yourself');
     input={...input,lead_feedback:items};
   }
+  // 결과 없이 끝난 라운드가 트리를 바꿔 두었으면 다음 일꾼에게 그 사실을 먼저 알린다.
+  const unfinished=s.phase!=='PLAN'&&owner!=='lead'&&Array.isArray(input.lead_feedback)?unfinishedRoundNote(c,start):null;
+  if(unfinished)input={...input,lead_feedback:[unfinished,...input.lead_feedback]};
   if(s.phase!=='PLAN'&&owner!=='lead')contract.feedback(input.lead_feedback);
   for(const key of ['task_criticality','assignment_strategy','assignment_reason','authorized_implementer','implement_grant','role_for_round','review_policy']){
     if(input[key]!==undefined)throw Error('ROLE_GATE: implement grants are controller records, not brief fields');
@@ -1355,6 +1378,15 @@ function finish(c,input) {
     const order=controllerRedo(brief,'after finish; returned to the worker without lead review',st,acc);
     if(!complete)Object.assign(order,{worker_status:'failed',rationale:`The worker reported failed. ${order.rationale}`});
     return applyReview(c,order,acc?.tree_digest??st.tree_digest);
+  }
+  // 수용은 통과했는데 일꾼이 스스로 덜 끝냈다고 보고한 라운드(2026-11-29 rep 4 L02 1라운드: Terra가 "고정된 이름이 아직 남았다"고 failed로 보고).
+  // 승인할 수 없는 결과라 리드에게 올라가 오토파일럿이 멈췄다. 일꾼 자신의 보고를 명령서로 삼아 같은 일꾼에게 한 번 되돌린다. 승인은 하지 않는다.
+  if(failedReturn&&acc?.status==='pass'&&st?.status!=='fail'&&st?.status!=='config_changed'&&s.owner!=='lead'){
+    const left=[input.result.summary,...(input.result.unresolved??[])].filter(x=>typeof x==='string'&&x.trim()).join(' ').replace(/\s+/g,' ').slice(0,600);
+    return applyReview(c,{verdict:'redo',reviewed_by:'controller',worker_status:'failed',
+      rationale:'The worker reported failed although the acceptance commands pass; returned to the worker to finish what its report says is left, without lead review',
+      blocking_criteria:[`Unfinished by the worker's own report: ${left||'no reason given'}`],
+      commands_run:brief.acceptance_commands,independent_diff_review:true},acc.tree_digest);
   }
   // 수용 실패는 컨트롤러 재지시다. 모델 pass는 여기로 오지 않는다. Sol처럼 리뷰어가 리드뿐이면 위임 없이 게이트로 올린다.
   if(s.configuration.review?.strategy==='lead-gated-adaptive'){
