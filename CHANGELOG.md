@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- 리드가 게이트에 답한 뒤에도 `next`가 오토파일럿을 다시 권한다. REDO·ALTERNATIVE에서는 `prefer`로 낸다(직접 지시를 쓰려면 begin한 뒤 켜라는 안내 포함). 리드가 직접 begin한 EXECUTING과 손으로 이어 간 REVIEW에서는 `action`으로 내고, 기존 수동 단계는 `fallback`으로 남긴다. REVIEW는 위임 리뷰 설정이어도 오토파일럿을 권한다. 조건은 오토파일럿이 시작할 때 확인하는 것과 같고, takeover 라운드는 빠진다. SKILL.md와 `references/operations.md`에도 같은 내용을 적었다. 2026-11-29 벤치마크 4회차 L02에서 1라운드 뒤 오토파일럿이 멈추자, 리드가 2~8라운드를 단계마다 손으로 돌렸다. 리드 메시지 76개, 입력 환산 966K로 그 과제 리드 비용(1150K)의 84%였다. 3회차 L02는 152K였다.
+
 - 위임 판정이 리드에게 보류되면 컨트롤러가 자기라면 무엇을 골랐을지 작업 폴더에 적고(`shadow-<라운드>-<상담 ID>.json`), 리드가 정하면 비교해 남긴다. 판정은 대신하지 않는다. 근거 없는 반려와 수렴하지 않는 반려는 이번 라운드 수용 테스트가 현재 트리에서 통과했으면 pass를, 아니면 위임 판정을 제안한다. 제안은 상태에 넣지 않아 `status`로 리드에게 보이지 않는다. `tools/benchmark-report.mjs`는 이 비교와 오토파일럿의 VERIFY 정지를 "Gates matched"로 센다. 어떤 리드 게이트를 컨트롤러에 넘길지 4회차 측정의 일치율로 정하려는 것이다. 설명은 `references/review-protocol.md`의 "보류 판정의 그림자 제안".
 
 - 벤치마크 실행·요약 도구를 저장소에 넣었다. `tools/benchmark-trial.mjs`는 준비부터 측정 창, headless 리드, 숨김 시험 채점까지 한 번에 돌리고, `suite`는 끊긴 뒤 그대로 다시 실행하면 기록이 남은 과제를 건너뛴다. 지금까지 이 스크립트는 scratchpad에만 있어 지워진 뒤 세션 기록에서 되살려야 했다. `tools/benchmark-report.mjs`는 과제별 리드 입력 환산·메시지 수와 측정 창 시간을 구현·리뷰·수용·나머지로 나눈 표를 낸다. 수용 테스트 기록에 `duration_ms`가 붙는다. `prepare`는 이전 시험의 제어 폴더가 남은 경로를 거절한다(2026-11-28 L03에서 끊긴 시험과 같은 경로에 다시 준비해 `BENCHMARK: writer active`로 막혔다). 설명은 `references/benchmark-pilot.md`의 "Running a repetition".

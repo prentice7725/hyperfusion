@@ -2267,6 +2267,20 @@ function grantImplement(c,input) {
 
 const SELF=fileURLToPath(import.meta.url);
 
+// 오토파일럿이 이 작업의 다음 라운드를 이어 갈 수 있는가. 조건은 autopilot.mjs가 시작할 때 확인하는 것과 같다:
+// 수용 명령이 기준 트리에서 red로 확인됐고(preserve 작업은 green-acknowledged), 이번 브리프에 수용 명령이 있고, auto_apply 또는 adaptive.
+// 리드가 게이트에 답한 뒤(REDO·ALTERNATIVE, 리드가 직접 begin한 EXECUTING, 손으로 이어 간 REVIEW)에도 같은 조건이면 추천한다.
+// 2026-11-29 L02 4회차: 1라운드 뒤 오토파일럿이 멈추자 리드가 2~8라운드를 손으로 진행해 리드 메시지 76개, 입력 환산 966K를 썼다(전체 1150K).
+function autopilotFits(c) {
+  const s=c.s,review=s.configuration.review??{};
+  if(s.owner==='lead')return false;
+  const preserve=c.optional('initial-brief.json')?.verification?.kind==='preserve';
+  const brief=s.iteration?c.optional(`brief-${s.iteration}.json`):c.optional('initial-brief.json');
+  return (review.strategy==='lead-gated-adaptive'||review.auto_apply===true)
+    &&s.acceptance_baseline?.status===(preserve?'green-acknowledged':'red')&&brief?.acceptance_commands?.length>0;
+}
+const AUTOPILOT_AFTER_GATE='After you answer a lead gate, hand the rounds back to autopilot: it runs the worker, finish and the independent review, then stops at the next gate or VERIFY. Driving each step yourself costs several lead turns per round.';
+
 // 지금 단계에서 리드가 칠 다음 명령 한 줄과, 채워 둘 수 있는 입력. 읽기 전용이며 상태를 바꾸지 않는다.
 // 리드는 token이나 digest를 옮겨 적지 않고 비워 둔 칸(<...>)만 채우면 된다. 입력은 표준입력(-)으로 넘긴다.
 function nextStep(c) {
@@ -2287,18 +2301,23 @@ function nextStep(c) {
     // 수용 명령이 기준 트리에서 실패한 것이 확인됐으면 난이도와 상관없이 오토파일럿이 begin부터 독립 리뷰까지 한 명령으로 돈다.
     // 단계마다 리드가 한 턴씩 쓰는 고정 비용을 줄이려는 것이다(큰 과제 HF-L01에서 리드 호출 32번 중 10번 넘게가 단계 호출이었다).
     // 승인은 여전히 리드 게이트·VERIFY에서 리드가 하고, 오토파일럿 자체의 조건 검사도 그대로다.
-    const review=s.configuration.review??{};
-    const auto=!redo&&s.acceptance_baseline?.status==='red'
-      &&(review.strategy==='lead-gated-adaptive'||review.auto_apply===true);
+    // REDO·ALTERNATIVE에서도 추천한다. 오토파일럿의 begin은 리뷰 지적("@review")을 넘긴다. 리드가 직접 지시를 쓰려면 begin한 뒤 오토파일럿을 켠다.
+    const auto=s.phase!=='TAKEOVER_REQUIRED'&&autopilotFits(c);
     return step({step:'begin: send the brief to the worker',action:'begin',command_line:line('begin',redo),
       ...(auto?{prefer:{action:'autopilot',command_line:`node "${SELF}" autopilot "${root}"`,
-        note:'Red-proven acceptance: autopilot runs begin, the worker, finish and the independent review in one command, then stops at VERIFY or a lead gate.'}}:{}),
+        note:redo
+          ?`${AUTOPILOT_AFTER_GATE} Autopilot's begin forwards the review findings ("@review"). To give your own orders, run begin with lead_feedback first, then autopilot.`
+          :'Red-proven acceptance: autopilot runs begin, the worker, finish and the independent review in one command, then stops at VERIFY or a lead gate.'}}:{}),
       input_from:brief,input_note:redo?'Add lead_feedback to that brief: "@review" forwards the review findings, or write concrete orders ({file,line,comment} allowed).':'Without input, begin uses the init brief as is.',
       ...(s.phase==='ALTERNATIVE_REQUIRED'?{choose:'executor: name a different worker, or omit to let the router pick'}:{}),
       ...(s.phase==='TAKEOVER_REQUIRED'?{choose:'takeover_reason is required'}:{}),
-      then:'run the command in the begin output once, then finish'});}
+      then:auto?'run autopilot (it runs the worker, finish and the review), or run the command in the begin output once, then finish':'run the command in the begin output once, then finish'});}
   case 'EXECUTING':
     if(!s.writer)return step({step:'no writer lease: recover',action:'recover',command_line:line('recover'),input:{quiescent:true,reason:'<why it is safe>'}});
+    // 리드가 직접 begin했어도 launch 표식이 없으면 오토파일럿이 일꾼 실행부터 이어 간다(autopilot.mjs EXECUTING).
+    if(autopilotFits(c)&&!fs.existsSync(files(`launch-${s.iteration}.json`)))return step({step:'autopilot: runs the worker of this round, finish and the independent review, then stops at the next lead gate or VERIFY',
+      action:'autopilot',command_line:`node "${SELF}" autopilot "${root}"`,note:AUTOPILOT_AFTER_GATE,
+      fallback:{run:bridge(),then:{action:'finish',command_line:`${line('finish',false)} --token ${s.writer.token} --quiescent`,input:{token:s.writer.token,quiescent:true}}}});
     return step({step:'run the worker bridge once; it proves the processes stopped and prints the finish command',run:bridge(),
       then:{action:'finish',command_line:`${line('finish',false)} --token ${s.writer.token} --quiescent`,input:{token:s.writer.token,quiescent:true},
         note:s.owner==='lead'?'Lead takeover needs an explicit result.':'The result is read from result-N.json; do not paste it.'}});
@@ -2319,14 +2338,12 @@ function nextStep(c) {
     const delegated=s.configuration.review?.by==='delegate';
     // 오토파일럿을 쓸 수 있는 작업이면 리드가 손으로 라운드를 이어 갔더라도(복구 뒤 등) 독립 리뷰는 오토파일럿에 맡긴다.
     // 2026-11-09 L05 run 2: 복구 뒤 next가 "review the diff yourself"를 내서 리드가 diff 전체를 읽고 직접 판정했고 리뷰어는 한 번도 돌지 않았다.
-    const reviewConfig=s.configuration.review??{};
-    const preserve=c.optional('initial-brief.json')?.verification?.kind==='preserve';
-    const autopilotReady=!delegated&&(reviewConfig.strategy==='lead-gated-adaptive'||reviewConfig.auto_apply===true)
-      &&s.acceptance_baseline?.status===(preserve?'green-acknowledged':'red')&&c.optional(`brief-${s.iteration}.json`)?.acceptance_commands?.length>0;
-    if(autopilotReady)return step({step:'autopilot: the independent reviewer reviews this round, then autopilot stops at the lead gate',action:'autopilot',
+    // 위임 리뷰 설정(review.by delegate)이어도 오토파일럿이 delegate-review부터 consult-finish까지 한 명령으로 돈다(L02 4회차: 리드가 다섯 번 손으로 돌렸다).
+    if(autopilotFits(c))return step({step:'autopilot: the independent reviewer reviews this round, then autopilot stops at the lead gate',action:'autopilot',
       command_line:`node "${SELF}" autopilot "${root}"`,
       note:'Do not read the full diff before the reviewer reports. Review it yourself only if autopilot refuses, with the fallback below.',
-      fallback:{action:'review',command_line:line('review'),
+      fallback:delegated?{action:'delegate-review',command_line:line('delegate-review'),input:{},then:'run the bridge in the output once, then consult-finish with {"quiescent":true}'}
+        :{action:'review',command_line:line('review'),
         input:{verdict:'<pass|redo|alternative|decision>',rationale:'<text>',blocking_criteria:['<AC id: reason>'],commands_run:['git diff'],independent_diff_review:true}}});
     return delegated
       ?step({step:'delegate-review: another model reviews read-only',action:'delegate-review',command_line:line('delegate-review'),input:{},
