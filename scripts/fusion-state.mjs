@@ -1075,9 +1075,12 @@ function unfinishedRoundNote(c,start) {
   const run=c.optional(`envelope-${n}.json`);
   const reason=String(run?.reason??(Number.isInteger(run?.exit?.code)?`exit code ${run.exit.code}`:'no run record')).replace(/\s+/g,' ').slice(0,120);
   const shown=changed.slice(0,UNFINISHED_FILES),more=changed.length-shown.length;
+  // Only a timeout says the round ran out of time; rep 5 L03 round 1 ended on a provider capacity error (exit code 0),
+  // and blaming a long test run there was wrong.
+  const timedOut=/time(?:d)?\s*out/i.test(String(run?.reason??''));
   return `Controller note: round ${n} (${s.owner}) ended without a result (${reason}) after changing ${shown.join(', ')}${more?` and ${more} more`:''}. `
-    +'Those changes are still in the tree. Read them first and finish from there; do not start over or re-verify work that is already done. '
-    +'Run only the acceptance commands in this brief, not other test files: a long test run is what ended that round.';
+    +'Those changes are still in the tree. Read them first and finish from there; do not start over or re-verify work that is already done.'
+    +(timedOut?' Run only the acceptance commands in this brief, not other test files: that round ran out of time.':'');
 }
 
 function begin(c,input) {
