@@ -103,8 +103,21 @@ test('the round after an unfinished round that changed the tree is told what tha
  assert.match(note,/^Controller note: round 1 \(grok\) ended without a result \(.+\) after changing a\.txt\. Those changes are still in the tree/);
  // The stand-in run records no end reason, so the exit code stands in (L03 recorded "Executor timeout").
  assert.match(note,/ended without a result \(exit code 2\)/);
- assert.match(note,/Run only the acceptance commands in this brief/);
+ // Nothing says the round ran out of time, so the note does not blame a long test run (rep 5 L03: a capacity error).
+ assert.doesNotMatch(note,/Run only the acceptance commands|ran out of time/);
  assert.ok(rest.length>0,'the lead orders follow the note');
+});
+
+test('after a round that timed out, the note also says to run only the acceptance commands',async t=>{
+ const f=setup(t,{delegation:null});f.mode('hang');
+ f.begin();
+ await assert.rejects(execute(f.root,{proveQuiescence:true,timeoutMs:3000}),/timeout/i);
+ fs.writeFileSync(path.join(f.root,'a.txt'),'half-done edit');
+ run(f.root,'recover',{token:f.state().writer.token,quiescent:true,reason:'grok timed out; processes stopped'});
+ f.begin();
+ const [note]=read(task(f,'brief-2.json')).lead_feedback;
+ assert.match(note,/ended without a result \(Executor timeout\) after changing a\.txt/);
+ assert.match(note,/Run only the acceptance commands in this brief, not other test files: that round ran out of time\./);
 });
 
 test('an unfinished round that changed nothing adds no note',async t=>{
