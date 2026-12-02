@@ -179,6 +179,40 @@ export function watchProcessTree({readTable=processTable,pollMs=1000,settle=SETT
 // Acceptance commands may exit before the first observation. A newly live orphan
 // cannot be attributed safely to another process: fail closed instead of losing it.
 // New descendants of an unrelated, pre-existing process are allowed (concurrent CI).
+// A failed proof names its survivors by PID and creation time. recheckSurvivors proves later that exactly those
+// processes and anything they started have gone. It never relaxes the first proof: it only looks for the named
+// processes again. A survivor's PID that now belongs to a newer process does not count as ours, but children born
+// after our survivor and before that newer process are ours (Windows keeps a dead parent's PID in ParentProcessId).
+// Any survivor or descendant still present after the last check fails closed.
+const RECHECK=isWin?{tries:12,delayMs:5000}:{tries:6,delayMs:1000};
+export function survivorsOf(rows,named) {
+ const found=new Map();
+ for(const r of named){
+  const t=born(r);
+  const live=rows.find(p=>p.pid===r.pid);
+  if(live&&live.created===r.created){for(const p of descendants(rows,r.pid,new Map([[r.pid,r.created]])))found.set(p.pid,p);continue;}
+  const reusedAt=live?born(live):null;
+  for(const child of rows){
+   if(child.parent!==r.pid||child.pid===r.pid)continue;
+   const c=born(child);
+   if(c===null||t===null||(c>=t&&(reusedAt===null||c<reusedAt)))for(const p of descendants(rows,child.pid,new Map([[child.pid,child.created]])))found.set(p.pid,p);
+  }
+ }
+ return [...found.values()];
+}
+export async function recheckSurvivors(named,{readTable=processTable,settle=RECHECK}={}) {
+ let left=[],checks=0;
+ for(;;){
+  const rows=await readTable();checks++;
+  left=survivorsOf(rows,named);
+  if(!left.length||checks>=settle.tries)break;
+  await sleep(settle.delayMs);
+ }
+ return {quiescent:left.length===0,reason:left.length?'Named survivors remain':'Named survivors have exited',checks,
+  named:named.map(p=>({pid:p.pid,created:p.created,...(p.name?{name:p.name}:{})})),
+  remaining:left.map(p=>({pid:p.pid,parent:p.parent,created:p.created,...(p.name?{name:p.name}:{})})),checked_at:new Date().toISOString(),platform:process.platform};
+}
+
 export function unattributedProcesses(rows,baseline,supervisorPid) {
  const old=new Map(baseline.map(p=>[p.pid,p.created])),byPid=new Map(rows.map(p=>[p.pid,p]));
  return rows.filter(p=>{

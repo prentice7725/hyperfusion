@@ -20,7 +20,7 @@ import {verifyExecute,verifyConsult} from './dispatch-verify.mjs';
 import {assertBudget} from './budgets.mjs';
 import {printError} from './cli.mjs';
 import {maskTransport} from './redaction.mjs';
-import {watchProcessTree} from './process-proof.mjs';
+import {watchProcessTree,recheckSurvivors} from './process-proof.mjs';
 import {recordCompletion,controllerDigest} from './reconciliation.mjs';
 import {openMonitor} from './worker-monitor.mjs';
 import {defaultTimeout} from './round-timeout.mjs';
@@ -267,11 +267,48 @@ export async function consult(root,id,{timeoutMs,maxBytes=8*1024*1024,proveQuies
  }finally{unlock();}
 }
 
+// A reviewer whose process-tree proof failed only because named processes outlived the last check
+// (2026-11-30 rep 5 L03: a conhost.exe born 17 s before Sol exited) leaves the consult open forever:
+// the failed proof is immutable and consult-finish requires a passing one. recheckConsult looks for exactly
+// the named survivors again and, when they and their children have gone, writes a separate passing proof
+// (quiescence-recheck-consult-<id>-<member>.json). The first proof stays as it was. A proof that failed for
+// any other reason (termination unconfirmed, table unavailable) is not rechecked.
+export async function recheckConsult(root,id,{readTable,settle}={}) {
+ root=repo(root);
+ ensureControl(root);
+ const unlock=acquireLock(controlPath(root,'locks/consult-execution.lock'));
+ try{
+  const state=read(controlPath(root,'state.json'));
+  const open=state.open_consult;
+  if(!open||open.id!==id)throw Error('No open consult '+id);
+  const dir=controlPath(root,'tasks',state.task_id);
+  const members=[];
+  for(const m of open.members){
+   const tag=`consult-${id}-${m.member}`,first=path.join(dir,`quiescence-${tag}.json`),again=path.join(dir,`quiescence-recheck-${tag}.json`);
+   if(!fs.existsSync(path.join(dir,`launch-${tag}.json`))){members.push({member:m.member,executor:m.executor,status:'not_launched'});continue;}
+   const proof=fs.existsSync(first)?read(first):null;
+   if(proof?.quiescent===true){members.push({member:m.member,executor:m.executor,status:'proven'});continue;}
+   if(fs.existsSync(again)&&read(again).quiescent===true){members.push({member:m.member,executor:m.executor,status:'rechecked'});continue;}
+   const named=Array.isArray(proof?.remaining)?proof.remaining:[];
+   if(proof?.reason!=='Supervised processes remain'||!named.length||!named.every(p=>Number.isSafeInteger(p?.pid)&&p.pid>0&&typeof p.created==='string'&&p.created)){
+    members.push({member:m.member,executor:m.executor,status:'not_recheckable',reason:proof?.reason??'no proof recorded'});continue;
+   }
+   const out=await recheckSurvivors(named,{...(readTable?{readTable}:{}),...(settle?{settle}:{})});
+   if(out.quiescent)immutable(again,{...out,executor:m.executor,first_proof:path.basename(first)});
+   members.push({member:m.member,executor:m.executor,status:out.quiescent?'rechecked':'survivors_remain',remaining:out.remaining});
+  }
+  const stopped=members.every(m=>m.status!=='survivors_remain'&&m.status!=='not_recheckable');
+  return {status:stopped?'CONSULT_RECHECKED':'CONSULT_SHUTDOWN_UNPROVEN',consult_id:id,members,
+   next_action:stopped?'Reviewer processes are proven stopped; run finish_command':'Processes remain or the proof cannot be rechecked; inspect them, then recover or archive',
+   ...(stopped?{finish_command:`node "${STATE_CLI}" consult-finish "${root}" --quiescent`}:{})};
+ }finally{unlock();}
+}
+
 if(isMain(import.meta.url)) {
  try{
   const [root,flag,id]=process.argv.slice(2);
   // 명령줄 실행은 리드가 부른다. 프로세스 트리 정지를 여기서 증명해 리드가 직접 확인하지 않게 한다(오토파일럿과 같은 증명).
-  const out=flag==='--consult'?await consult(root,id,{proveQuiescence:true}):await execute(root,{proveQuiescence:true});
+  const out=flag==='--consult'?await consult(root,id,{proveQuiescence:true}):flag==='--recheck-consult'?await recheckConsult(root,id):await execute(root,{proveQuiescence:true});
   console.log(JSON.stringify(out,null,2));
  }catch(e){printError(e);}
 }

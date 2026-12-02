@@ -665,6 +665,13 @@ function contractCorrections(c,n) {
   return list.length?{contract_corrections:list}:{};
 }
 
+// A reviewer is proven stopped by its own process-tree proof, or by a later recheck that the survivors that proof
+// named have exited (executor-bridge recheckConsult). The first proof is never rewritten.
+function consultStopped(c,id,member) {
+  return c.optional(`quiescence-consult-${id}-${member}.json`)?.quiescent===true
+    ||c.optional(`quiescence-recheck-consult-${id}-${member}.json`)?.quiescent===true;
+}
+
 function consultFinish(c,input) {
   const s=c.s;
   const open=s.open_consult;
@@ -672,7 +679,7 @@ function consultFinish(c,input) {
   if(input.quiescent!==true)throw Error('Confirm consult workers and children stopped');
   const unlock=acquireLock(path.join(c.dir,'locks/consult-execution.lock'));
   try{
-  if(open.execution?.revision===1&&open.members.some(m=>fs.existsSync(path.join(c.taskdir(),`launch-consult-${open.id}-${m.member}.json`))&&c.optional(`quiescence-consult-${open.id}-${m.member}.json`)?.quiescent!==true))throw Error('PROCESS_SHUTDOWN_UNPROVEN: retain open consult; confirm stopped processes and recover/archive before further work');
+  if(open.execution?.revision===1&&open.members.some(m=>fs.existsSync(path.join(c.taskdir(),`launch-consult-${open.id}-${m.member}.json`))&&!consultStopped(c,open.id,m.member)))throw Error(`PROCESS_SHUTDOWN_UNPROVEN: retain open consult; if the proof named surviving processes, run executor-bridge.mjs <repo> --recheck-consult ${open.id} to prove they have exited; otherwise confirm stopped processes and recover/archive before further work`);
 
   const base=read(path.join(c.taskdir(),`consult-${open.id}-base.json`));
   const now=snapshot(c.root);
@@ -683,7 +690,7 @@ function consultFinish(c,input) {
   const members=open.members.map(m=>{
     const file=path.join(c.taskdir(),`consult-result-${open.id}-${m.member}.json`);
     if(!fs.existsSync(file))return {...m,ok:false};
-    if(open.execution?.revision===1&&c.optional(`quiescence-consult-${open.id}-${m.member}.json`)?.quiescent!==true)return {...m,ok:false,reason:'PROCESS_SHUTDOWN_UNPROVEN'};
+    if(open.execution?.revision===1&&!consultStopped(c,open.id,m.member))return {...m,ok:false,reason:'PROCESS_SHUTDOWN_UNPROVEN'};
     const r=read(file);
     if(!violated){
       results.push({...r,executor:m.executor});

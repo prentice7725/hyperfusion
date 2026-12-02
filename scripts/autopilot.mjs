@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {run} from './fusion-state.mjs';
-import {execute,consult} from './executor-bridge.mjs';
+import {execute,consult,recheckConsult} from './executor-bridge.mjs';
 import {read,repo,atomic,snapshot} from './artifact.mjs';
 import {ignoredManifest,ignoredChanges} from './acceptance.mjs';
 import {ensureControl,controlPath,acquireLock} from './control-dir.mjs';
@@ -19,7 +19,8 @@ const failure=(code,message)=>Object.assign(Error(message),{code});
 
 // Uses the same controller actions as the lead. No decision, scope expansion or final verification. Recovery only through
 // auto-recover: with discretion for a transient failure, or for a usage limit, which moves the round to another worker.
-export async function autopilot(root,{max_steps=64,signal}={}) {
+// recheck: options for the reviewer survivor recheck (tests pass a stand-in process table).
+export async function autopilot(root,{max_steps=64,signal,recheck={}}={}) {
  if(!Number.isSafeInteger(max_steps)||max_steps<1||max_steps>256)throw failure('INVALID_INPUT','max_steps must be an integer from 1 to 256');
  if(signal!==undefined&&(typeof signal?.addEventListener!=='function'||typeof signal?.removeEventListener!=='function'))throw failure('INVALID_INPUT','signal must be an AbortSignal');
  root=repo(root);const control=ensureControl(root);
@@ -45,7 +46,11 @@ export async function autopilot(root,{max_steps=64,signal}={}) {
   check();
   const result=await consult(root,descriptor.consult_id,{proveQuiescence:true,signal});event('consult',state());
   // Failed reviewers may be replaced within controller caps, but only after verified shutdown.
-  if(result.members.some(m=>m.quiescence?.quiescent!==true))throw failure('AUTOPILOT_QUIESCENCE_REQUIRED',`Reviewer process-tree quiescence was not confirmed (${result.members.filter(m=>m.quiescence?.quiescent!==true).map(m=>`${m.executor}: ${proofText(m.quiescence)}`).join('; ')}); retain consultation evidence`);
+  if(result.members.some(m=>m.quiescence?.quiescent!==true)){
+   // A proof that failed only on named survivors is checked again for exactly those processes (rep 5 L03: a conhost.exe).
+   const again=await recheckConsult(root,descriptor.consult_id,recheck);event('consult-recheck',state());
+   if(again.status!=='CONSULT_RECHECKED')throw failure('AUTOPILOT_QUIESCENCE_REQUIRED',`Reviewer process-tree quiescence was not confirmed (${result.members.filter(m=>m.quiescence?.quiescent!==true).map(m=>`${m.executor}: ${proofText(m.quiescence)}`).join('; ')}; recheck: ${again.members.map(m=>`${m.executor} ${m.status}`).join(', ')}); retain consultation evidence`);
+  }
   settle('consult-finish',{quiescent:true});
  };
  const stop=(reason,error)=>{
