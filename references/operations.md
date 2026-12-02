@@ -104,6 +104,8 @@ brief에 `acceptance_map`을 넣으면 수용 기준 ID와 그 기준을 증명�
 
 일꾼이 미완료라고 보고한 라운드는 자동으로 되돌리지 않고 증거로만 리드에게 보인다. 예외는 `failed`이면서 리드에게 묻지 않은(`needs_lead_decision:false`) 결과다. 질문이 없으므로 수용·정적 검사가 실패하면 같은 일꾼에게 한 번 되돌리고, 리뷰 기록에 `worker_status:"failed"`를 남긴다. 수용 테스트가 통과했는데 일꾼이 덜 끝냈다고 `failed`로 보고한 경우도 한 번 되돌린다. 이때는 일꾼 자신의 보고(`summary`, `unresolved`)가 `blocking_criteria`의 "Unfinished by the worker's own report: …"로 명령서가 된다. 승인하지는 않는다(4회차 L02 1라운드). 같은 일꾼이 바로 다음 라운드에도 `failed`를 내면 다시 되돌리지 않고 리드에게 올린다. `blocked`와 `needs_decision`은 그대로 리드에게 간다.
 
+일꾼이 리드에게 물은 라운드(`needs_lead_decision:true` 또는 `needs_decision`)를 리뷰나 `decide` 없이 넘기면, 다음 `begin`은 `WORKER_QUESTION_UNANSWERED`로 거부하고 `next`는 `decide`를 권한다. 수용 검사가 다른 이유로 막혀 `recover`로 REDO가 된 경우가 그렇다. 리드는 REDO·ALTERNATIVE_REQUIRED에서도 `decide {decision}`으로 답할 수 있고, 단계는 바뀌지 않는다. 답은 다음 일꾼 지시의 맨 앞에 "Lead answer to the question round N asked: …"로 간다. 질문이 더는 해당하지 않으면 그렇게 답한다. 5회차 L03에서 2라운드 Terra가 보호 테스트와 브리프 중 무엇을 따를지 물었는데, 수용 검사가 다른 세션의 프로세스에 막혀 `recover`가 REDO로 넘기면서 아무도 질문을 읽지 않았다. 리드의 3라운드 지시는 같은 테스트와 다시 충돌했고, 3라운드는 30분 뒤 같은 질문을 다시 했다.
+
 테스트 실행은 저장소 코드 실행이다. 그래서 다음을 지킨다.
 
 - 명령은 리드가 쓴 brief에서만 받는다. 저장소의 `hyperfusion.config.json`은 일꾼이 고칠 수 있으므로 명령 출처가 아니다.

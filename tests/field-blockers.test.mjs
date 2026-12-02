@@ -169,6 +169,37 @@ test('a changed tree is acceptance-tested even when the worker reports needs_dec
  assert.throws(()=>f.review('pass'),/Incomplete result cannot pass/);
 });
 
+// 2026-12-02 rep 5 L03: round 2 asked the lead (needs_decision), a recover sent it to REDO unread, and round 3 asked again 30 minutes later.
+test('a worker question that a recover skipped must be answered with decide before the next begin, and the answer goes first',t=>{
+ const f=fixture(t);f.brief.acceptance_commands=[CHECK];
+ f.begin();fs.writeFileSync(path.join(f.root,'a.txt'),'fixed');
+ f.finish(incomplete(f,'needs_decision',['a.txt']));
+ run(f.root,'recover',{quiescent:true,reason:'unrelated host processes; rerun later'});
+ assert.equal(f.state().phase,'REDO');
+ assert.throws(()=>f.begin(),/WORKER_QUESTION_UNANSWERED: round 1 \(grok\) asked for a lead decision.*which output format\?.*decide/);
+ const next=run(f.root,'next');
+ assert.equal(next.action,'decide');assert.match(next.question,/which output format\?/);
+ const answered=run(f.root,'decide',{decision:'Keep JSON output; the protected test wins over the brief wording.'});
+ assert.equal(answered.phase,'REDO','answering does not move the task');
+ assert.equal(answered.answered_question.round,1);
+ assert.throws(()=>run(f.root,'decide',{decision:'again'}),/no unanswered worker question/);
+ f.begin();
+ const feedback=read(task(f,'brief-2.json')).lead_feedback;
+ assert.equal(feedback[0],'Lead answer to the question round 1 asked: Keep JSON output; the protected test wins over the brief wording.');
+ assert.deepEqual(feedback.slice(1),['Fix AC1 for real this time']);
+});
+
+test('a worker question the lead answered in a review needs no decide',t=>{
+ const f=fixture(t);f.brief.acceptance_commands=[CHECK];
+ f.begin();fs.writeFileSync(path.join(f.root,'a.txt'),'fixed');
+ f.finish(incomplete(f,'needs_decision',['a.txt']));
+ f.review('redo');
+ assert.equal(f.state().phase,'REDO');
+ assert.throws(()=>run(f.root,'decide',{decision:'x'}),/no unanswered worker question/);
+ f.begin();
+ assert.equal(f.state().phase,'EXECUTING');
+});
+
 test('a failing acceptance run on a blocked result is evidence for the lead, not an automatic REDO',t=>{
  const f=fixture(t);f.brief.acceptance_commands=[CHECK];
  f.begin();fs.writeFileSync(path.join(f.root,'a.txt'),'half done');

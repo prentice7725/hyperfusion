@@ -2,7 +2,8 @@ export const TERMINAL_PHASES=['CLOSE','BLOCKED','ARCHIVED'];
 export const ACTION_PHASES={
  begin:['PLAN','REDO','ALTERNATIVE_REQUIRED','TAKEOVER_REQUIRED'],
  finish:['EXECUTING'],review:['REVIEW'],'lead-decision':['LEAD_DECISION_REQUIRED'],'policy-approve':['LEAD_DECISION_REQUIRED'],'auto-recover':['EXECUTING'],'auto-substitute-review':['LEAD_DECISION_REQUIRED'],
- decide:['DECISION_REQUIRED'],verify:['VERIFY'],
+ // REDO·ALTERNATIVE_REQUIRED: only to answer a question the last round's worker asked (fusion-state workerQuestion).
+ decide:['DECISION_REQUIRED','REDO','ALTERNATIVE_REQUIRED'],verify:['VERIFY'],
  consult:['PLAN','REVIEW','REDO','ALTERNATIVE_REQUIRED','DECISION_REQUIRED'],
  // 게이트의 재위임은 리뷰어가 끝내지 못한 라운드만 컨트롤러가 받는다.
  // VERIFY: 같은 계열의 승인만 있는 라운드(SAME_FAMILY_VERIFICATION)에 다른 계열의 리뷰를 더할 수 있다.

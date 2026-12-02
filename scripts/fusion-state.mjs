@@ -1067,7 +1067,8 @@ function applyDelegatedReview(c,open,member,result) {
 const UNFINISHED_FILES=20;
 function unfinishedRoundNote(c,start) {
   const s=c.s,n=s.iteration;
-  if(n<1||c.optional(`result-${n}.json`))return null;
+  // A result recorded by finish (raw-result-N) counts too: the lead can pass the result in by hand.
+  if(n<1||c.optional(`result-${n}.json`)||c.optional(`raw-result-${n}.json`))return null;
   const base=c.optional(`base-${n}.json`);
   if(!base?.files)return null;
   const changed=changes(base,start);
@@ -1081,6 +1082,21 @@ function unfinishedRoundNote(c,start) {
   return `Controller note: round ${n} (${s.owner}) ended without a result (${reason}) after changing ${shown.join(', ')}${more?` and ${more} more`:''}. `
     +'Those changes are still in the tree. Read them first and finish from there; do not start over or re-verify work that is already done.'
     +(timedOut?' Run only the acceptance commands in this brief, not other test files: that round ran out of time.':'');
+}
+
+// 2026-12-02 rep 5 L03: round 2 (Terra) asked whether a protected test or the brief wins (needs_decision). The acceptance
+// run then hit unrelated host processes, the lead's recover sent the round straight to REDO, and nobody read the question.
+// The lead's round-3 orders contradicted the same test, and round 3 spent 30 minutes asking it again.
+// A round whose result asked the lead and that neither a review nor a decide answered keeps its question open:
+// the next begin refuses until the lead records an answer with decide, and that answer goes to the worker first.
+function workerQuestion(c) {
+  const s=c.s,n=s.iteration;
+  if(n<1)return null;
+  const r=c.optional(`result-${n}.json`)??c.optional(`raw-result-${n}.json`);
+  if(!r||(r.needs_lead_decision!==true&&r.status!=='needs_decision'))return null;
+  const text=[r.summary,...(Array.isArray(r.unresolved)?r.unresolved:[])].filter(x=>typeof x==='string'&&x.trim()).join(' ').replace(/\s+/g,' ').slice(0,1200);
+  return {round:n,owner:s.owner,text:text||'no question text given',
+    answered:!!(c.optional(`review-${n}.json`)||c.optional(`decision-${n}.json`)),decision:c.optional(`decision-${n}.json`)?.decision??null};
 }
 
 function begin(c,input) {
@@ -1179,6 +1195,10 @@ function begin(c,input) {
     if(!items.length)throw Error('Last review has no findings or blocking criteria to forward; write lead_feedback yourself');
     input={...input,lead_feedback:items};
   }
+  // 일꾼이 리드에게 물은 라운드는 답(decide)을 받기 전에 다시 보내지 않고, 답은 다음 일꾼에게 맨 먼저 간다.
+  const question=s.phase!=='PLAN'?workerQuestion(c):null;
+  if(question&&!question.answered)throw Error(`WORKER_QUESTION_UNANSWERED: round ${question.round} (${question.owner}) asked for a lead decision and no review or decide answered it: "${question.text}". Record the answer with decide {decision}; it is sent to the next worker first. If the question no longer applies, say so in the decision.`);
+  if(question?.decision&&Array.isArray(input.lead_feedback))input={...input,lead_feedback:[`Lead answer to the question round ${question.round} asked: ${String(question.decision).slice(0,2000)}`,...input.lead_feedback]};
   // 결과 없이 끝난 라운드가 트리를 바꿔 두었으면 다음 일꾼에게 그 사실을 먼저 알린다.
   const unfinished=s.phase!=='PLAN'&&owner!=='lead'&&Array.isArray(input.lead_feedback)?unfinishedRoundNote(c,start):null;
   if(unfinished)input={...input,lead_feedback:[unfinished,...input.lead_feedback]};
@@ -1738,6 +1758,14 @@ function review(c,input) {
 function decide(c,input) {
   const s=c.s;
   if(typeof input.decision!=='string'||!input.decision.trim())throw Error('Record architecture decision');
+  // Outside DECISION_REQUIRED, decide only answers the question the last round's worker asked; the phase stays as it is.
+  if(s.phase!=='DECISION_REQUIRED'){
+    const question=workerQuestion(c);
+    if(!question||question.answered)throw Error(`Invalid phase ${s.phase} for decide: no unanswered worker question in round ${s.iteration}`);
+    c.art(`decision-${s.iteration}.json`,input);
+    c.save();
+    return {...s,answered_question:{round:question.round,question:question.text},next_action:'begin with lead_feedback; the answer goes to the worker first'};
+  }
   c.art(`decision-${s.iteration}.json`,input);
   s.phase=s.owner!=='lead'&&(c.canWork(s.owner)||consumedSpecialist(s))?'REDO':c.exhausted();
   c.save();
@@ -2338,6 +2366,10 @@ function nextStep(c) {
   }
   switch(s.phase){
   case 'PLAN':case 'REDO':case 'ALTERNATIVE_REQUIRED':case 'TAKEOVER_REQUIRED':{
+    const question=s.phase!=='PLAN'?workerQuestion(c):null;
+    if(question&&!question.answered)return step({step:`round ${question.round} (${question.owner}) asked for a lead decision that nobody answered; answer it before the next begin`,
+      action:'decide',command_line:line('decide'),input:{decision:'<your answer to the question>'},question:question.text,
+      then:'begin with lead_feedback; the answer goes to the worker first'});
     const brief=c.optional(`brief-${s.iteration}.json`)?files(`brief-${s.iteration}.json`):files('initial-brief.json');
     const redo=s.phase!=='PLAN';
     // 수용 명령이 기준 트리에서 실패한 것이 확인됐으면 난이도와 상관없이 오토파일럿이 begin부터 독립 리뷰까지 한 명령으로 돈다.
