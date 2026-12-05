@@ -29,7 +29,7 @@ test('a Codex lead swaps the specialist and the APEX seat',()=>{
  assert.equal(automaticImplementer(astra,'haiku'),true);
  for(const name of ['sonnet','sol'])assert.equal(automaticImplementer(astra,name),false,name);
  assert.equal(automaticImplementer(astra,'luna'),true);
- const sol=conf('gpt-6.1-sol-high');
+ const sol=conf('gpt-6.2-sol-high');
  // Sol 리드에서는 같은 계열 frontier인 Terra가 전문가 자리다.
  assert.deepEqual(excludedMembers(sol),['sol','opus']);assert.equal(specialistMember(sol),'terra');
  assert.equal(take(sol,{task_criticality:'important',assignment_strategy:'sonnet_implementation',assignment_reason:'x'}).authorized_implementer,'terra');

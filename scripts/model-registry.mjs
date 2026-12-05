@@ -12,6 +12,11 @@ export const MODELS={
  'claude-opus-5-5':{family:'anthropic',tier:'frontier',aliases:['Claude Opus 5.5']},
  'claude-sonnet-5-5':{family:'anthropic',tier:'frontier',aliases:['Claude Sonnet 5.5']},
  'claude-haiku-5-5':{family:'anthropic',tier:'fast',aliases:['Claude Haiku 5.5']},
+ // OpenAI의 Codex 모델 문서(https://developers.openai.com/codex/models, 2026-12-05 확인)에 있는 ID다.
+ // gpt-6.1-astra는 그 문서 목록에 없다. 이미 적은 설정이 계열을 잃지 않게 남겨 둔다.
+ 'gpt-6.2-astra':{family:'openai',tier:'frontier',aliases:['GPT 6.2 Astra']},
+ 'gpt-6.2-sol':{family:'openai',tier:'frontier',aliases:['GPT 6.2 Sol']},
+ 'gpt-6-astra':{family:'openai',tier:'frontier',aliases:['GPT 6 Astra']},
  'gpt-6.1-astra':{family:'openai',tier:'frontier',aliases:['GPT 6.1 Astra']},
  'gpt-6.1-sol':{family:'openai',tier:'frontier',aliases:['GPT 6.1 Sol']},
  'gpt-6.1-terra':{family:'openai',tier:'frontier',aliases:['GPT 6.1 Terra']},
@@ -26,7 +31,7 @@ export const MODELS={
 // review_rank: 두 번째 리뷰 자리를 고르는 순서(작을수록 먼저). review_effort·deep_review_effort는 지금의
 // REVIEW_EFFORT와 이중 리뷰 때 Grok xhigh 규칙을 옮긴 값이다.
 export const MEMBER_PROFILES={
- sol:{cli:'codex',model:'gpt-6.1-sol',review_rank:1,review_effort:'xhigh'},
+ sol:{cli:'codex',model:'gpt-6.2-sol',review_rank:1,review_effort:'xhigh'},
  grok:{cli:'grok',model:null,default_family:'xai',tier:'standard',review_rank:2,review_effort:'xhigh',deep_review_effort:'xhigh',implement_max_turns:60},
  sonnet:{cli:'claude',model:'claude-sonnet-5-5',review_rank:3,review_effort:'max'},
  antigravity:{cli:'agy',model:null,default_family:'google',tier:'standard',review_rank:4},

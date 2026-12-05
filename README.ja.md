@@ -87,7 +87,7 @@ Opus にコードを書かせ、テストを回し、長いログを読ませる
 | Luna | `gpt-6-luna`（Codex） | 小さな修正、繰り返しの多い一括編集 |
 | Haiku | `claude-haiku-5-5` | 易しいコード、ドキュメント、テスト補強 |
 | Antigravity | `agy`（Gemini 4 Hydrogen high） | UI、フロントエンド、ドキュメント。個人の Google プランでは使わない（[安全について](#安全について)を参照） |
-| Sol | `gpt-6.1-sol`（Codex） | 主にレビューと相談 |
+| Sol | `gpt-6.2-sol`（Codex） | 主にレビューと相談 |
 
 ### 等級と割り当て
 

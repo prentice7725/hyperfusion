@@ -67,6 +67,7 @@ node scripts/setup-doctor.mjs <저장소> --write-team --force  # 있는 파일�
 
 - 초안은 설치 점검(프로브)을 통과한 일꾼을 켜고, 나머지는 끄고 이유를 `note`에 적는다. 프로브는 CLI 옵션만 본다. 로그인, 남은 사용량, 그 계정에서 쓸 수 있는 모델은 확인하지 않으므로 사람이 고친다.
 - 파일에 없는 일꾼은 쓰지 않는다. 새 CLI를 설치했으면 직접 추가하거나 `--write-team --force`로 다시 만든다.
+- 초안에는 그때의 기본 모델 ID가 적힌다. 기본 모델이 바뀌어도(예: Sol `gpt-6.1-sol` → `gpt-6.2-sol`) 이미 있는 팀 파일은 적힌 모델로 계속 돈다. 새 모델을 쓰려면 `members.<이름>.model`을 고치거나 지운다. 구현 일꾼에게 다른 Codex 모델을 시험하려면 `members.terra.model`에 `gpt-6.2-sol`처럼 적는다(등록된 ID: `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6-astra`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-luna`).
 - 합치는 규칙:
   - `external.available`과 `review.reviewers`는 팀 파일이 켠 일꾼으로 좁힌다. 팀 파일로 일꾼을 늘릴 수는 없다.
   - 저장소 설정이 `review.reviewers`를 적지 않았으면 팀 파일의 `reviewers` 순서를 쓴다.

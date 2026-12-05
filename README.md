@@ -87,7 +87,7 @@ We also gave each worker the same five tasks with no lead and no reviewer—one 
 | Luna | `gpt-6-luna` (Codex) | Small fixes, repetitive bulk edits |
 | Haiku | `claude-haiku-5-5` | Easy code, documentation, extra tests |
 | Antigravity | `agy` (Gemini 4 Hydrogen high) | UI, frontend, documentation. Not for personal Google plans (see [Safety](#safety)) |
-| Sol | `gpt-6.1-sol` (Codex) | Mostly reviews and advice |
+| Sol | `gpt-6.2-sol` (Codex) | Mostly reviews and advice |
 
 ### Tiers and routing
 

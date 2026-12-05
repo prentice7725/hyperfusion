@@ -52,7 +52,7 @@
 ## Codex: Sol과 Luna (`codex exec`)
 
 같은 CLI로 두 팀원을 만든다. 모델과 권한만 다르다.
-- **Sol**(`gpt-6.1-sol`): 리뷰·상담 전용, 구현 lease를 받지 않음, 항상 `--sandbox read-only`.
+- **Sol**(`gpt-6.2-sol`): 리뷰·상담 전용, 구현 lease를 받지 않음, 항상 `--sandbox read-only`.
 - **Luna**(`gpt-6-luna`): 구현 일꾼. 구현 라운드는 `--sandbox workspace-write`, 상담·리뷰는 `read-only`. 커밋 같은 저장소 조작은 sandbox가 막지 않으므로 HEAD/index 스냅샷 검사로 잡는다. 세션은 라운드마다 새로 열고, 이전 지적은 `lead_feedback`로 넘긴다.
 - 모델: `executors.sol.model`, `executors.luna.model`(기본값은 설치 환경에서 실제 ID를 확인할 것), 추론 강도 `reasoning_effort`.
 - 인자: `exec --sandbox <read-only|workspace-write> --cd REPO --output-schema <스키마 파일> [--ephemeral] -m MODEL [-c model_reasoning_effort="…"] -`. 프롬프트는 stdin(`-`)으로 넘긴다. 스키마 파일은 브리지가 실행 직전에 만든다.
