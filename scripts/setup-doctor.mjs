@@ -13,7 +13,7 @@ import {SCHEMA_VERSION} from './versions.mjs';
 import {smoke} from './smoke.mjs';
 import {installationRoster,recommendPreset} from './installation.mjs';
 import {hookObservation} from './hook-observation.mjs';
-import {teamFilePath,loadTeam,draftTeam,writeTeam,teamDrift} from './team-file.mjs';
+import {teamFilePath,loadTeam,draftTeam,writeTeam,teamDrift,teamExpiry} from './team-file.mjs';
 import {pacingDir,lastRun,suspension,clearSuspension} from './worker-pacing.mjs';
 import {MEMBERS} from './member-registry.mjs';
 
@@ -103,6 +103,10 @@ const teamFile=teamFilePath();
 let team={file:teamFile,exists:!!teamFile&&fs.existsSync(teamFile),applied:c?.team??null};
 if(team.exists){
  try{const t=loadTeam(teamFile);team.drift=teamDrift(t,installation);
+  // 기한(until)이 지났거나 곧 지나는 일꾼. 지난 일꾼은 이미 꺼진 것처럼 다뤄진다. 구성은 team.mjs로 다시 정한다.
+  const expiry=teamExpiry(t);team.expired=expiry.expired;team.expiring=expiry.expiring;
+  if(expiry.expired.length)warnings.push(`team file members past their until date are no longer used: ${expiry.expired.map(e=>`${e.member} (${e.until})`).join(', ')}; rerun the team interview (team.mjs detect)`);
+  if(expiry.expiring.length)warnings.push(`team file members reach their until date within a week: ${expiry.expiring.map(e=>`${e.member} (${e.until})`).join(', ')}`);
   if(team.drift.enabled_not_installed.length)warnings.push(`team file enables workers that are not installed or failed their probe: ${team.drift.enabled_not_installed.join(', ')}; edit ${teamFile} or install them`);
   // 약관 정지 보고가 있는 agy는 간격을 두기를 권한다(references/worker-pacing.md). 실패로 치지는 않는다.
   if(t.members.antigravity?.enabled&&t.members.antigravity.min_interval_s===undefined)warnings.push(`antigravity is enabled without min_interval_s in ${teamFile}; Google has suspended accounts after scripted agy use, consider "seats": ["implement"] and "min_interval_s": 300 (references/worker-pacing.md)`);
