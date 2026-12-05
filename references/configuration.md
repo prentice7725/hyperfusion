@@ -74,9 +74,32 @@ node scripts/setup-doctor.mjs <저장소> --write-team --force  # 있는 파일�
   - `model`과 `reasoning_effort`는 저장소 설정 파일이 그 일꾼에 적지 않았을 때 팀 파일 값을 쓴다. 내장 기본값보다는 팀 파일이 앞선다.
   - 켠 구현 일꾼이나 리뷰어가 하나도 남지 않으면 `TEAM_FILE_EMPTY`, 저장소 설정의 `external.default`를 팀 파일이 껐으면 `TEAM_FILE_CONFLICT`로 거절한다.
 - 샌드박스 해제 같은 보안 완화와 리드 선택은 팀 파일로 할 수 없다. 모르는 키는 거절한다.
+- `until`: 그 일꾼을 쓰는 마지막 날(`"2027-01-05"`, 이 컴퓨터의 날짜). 다음 날부터 새 작업에서는 꺼진 일꾼처럼 다룬다. 이미 돌고 있는 작업은 시작할 때의 팀을 그대로 쓴다. `setup-doctor`가 지난 일꾼과 일주일 안에 지날 일꾼을 경고한다.
 - 다른 경로는 `HF_TEAM_FILE=<경로>`, 끄려면 `HF_TEAM_FILE=off`. `npm test`는 실제 팀 파일을 읽지 않도록 끈다.
 - 설정은 init 때 상태에 고정된다. 적용 결과는 상태의 `configuration.team`(켠 일꾼, 뺀 일꾼, 채운 값)에 남는다.
 - `setup-doctor`는 팀 파일을 실제 설치와 비교한다. 켰지만 설치되지 않은 일꾼이 있으면 경고하고, 출력의 `team.drift`에 둘 다 적는다.
+
+### 팀 인터뷰
+
+팀 파일을 손으로 고치는 대신 리드가 사용자에게 물어 정한다. 스크립트가 사실 확인과 검증과 쓰기를 맡고, 리드는 묻고 전한다.
+
+```powershell
+node scripts/team.mjs detect  <저장소>                              # 설치된 CLI, 지금 팀, 물을 것
+node scripts/team.mjs propose <저장소> answers.json                 # 구성안과 이유, 지금 파일과의 차이(쓰지 않는다)
+node scripts/team.mjs apply   <저장소> answers.json --confirm <digest>   # 사용자가 본 구성안일 때만 쓴다
+```
+
+- **묻는 것은 스크립트가 알 수 없는 것뿐이다.** 설치된 CLI마다 쓸지와 구독이 끝나는 날, agy의 인증 방식, 우선순위(`balanced`·`speed`)다. 구독은 CLI 단위라 질문도 CLI 단위다(`codex` 하나가 Luna·Terra·Sol이다).
+- **언제 다시 묻나.** `detect`의 `interview.needed`가 true일 때다: 팀 파일이 없다, 켠 일꾼이 설치돼 있지 않다, 설치됐는데 정한 적 없는 일꾼이 있다, `until`이 지났거나 일주일 안이다.
+- **답 파일.** `{"clis": {"codex": {"use": true}, "grok": {"use": true, "until": "2027-01-05"}, "claude": {"use": true}, "agy": {"use": false}}, "priority": "balanced", "members": {"haiku": {"enabled": false}}}`. 설치된 CLI마다 답이 있어야 하고, 빠진 CLI를 조용히 켜거나 끄지 않는다. `members`로 일꾼별로 끄거나 모델·강도·자리를 정한다.
+- **구성안이 정하는 것.**
+  - `until`은 그 CLI의 일꾼 모두에 들어간다.
+  - 모델은 사용자가 정한 것만 적는다. 적지 않은 일꾼은 내장 기본값을 따르므로 기본 모델이 바뀌면 따라간다.
+  - `speed`면 Grok을 리뷰 자리에서 뺀다(리뷰는 `xhigh`로 돈다).
+  - agy는 `auth`를 묻는다. `personal`(개인 요금제 로그인)이면 끈다. 구글 측 답변에 따르면 다른 에이전트가 그 로그인으로 agy를 구동하는 것은 약관 위반이다. 그래도 쓰려면 `accept_tos_risk: true`를 적고, 그 경우 경고가 붙는다. `api-key`면 켜되 agy가 실제로 어느 로그인을 쓰는지는 확인하지 않는다.
+  - 구현 일꾼이나 리뷰어가 하나도 남지 않으면 거절한다(`TEAM_EMPTY`). 리뷰어가 한 회사 모델뿐이면 경고한다.
+- **쓰기에는 확인이 필요하다.** `apply`는 `propose`가 낸 `digest`를 요구한다. 답이 달라지면 digest도 달라지므로, 사용자에게 보여 주지 않은 구성은 쓸 수 없다. 이전 파일은 `team.json.bak`으로 남고, 답은 팀 파일의 `interview`에 기록된다.
+- **할 수 없는 것은 그대로다.** 리드 선택과 샌드박스 해제 같은 보안 완화는 답 파일로도 못 한다(모르는 키는 거절).
 
 ### 자리 제한과 호출 간격
 
