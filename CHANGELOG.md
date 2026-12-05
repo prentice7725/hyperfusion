@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- 변경 종류 보고를 넣었다(관측 전용). `finish`가 검증을 통과한 라운드마다 작업이 들인 구조 변경(신규 의존성, 테이블·프로시저, 소스 파일, 공개 API 변경)을 `change-report-<N>.json`에 남긴다. brief에 `change_profile`(`PATCH`·`FEATURE`·`ARCHITECTURE`, 기본 `PATCH`)을 적을 수 있고, 작업 유형을 넘는 변경이 있으면 리드 패킷에 `structure_over_profile`이 붙는다. 일꾼을 되돌리지 않고 추천과 판정도 바꾸지 않는다. 아키텍처 변경, 무관한 리팩터링, 요청하지 않은 기능은 재지 못해 `unverified`로 적는다. `node scripts/change-report.mjs REPO`로 모아 본다. 설명은 `references/change-report.md`.
+
 ## 0.36.0 — 2026-12-05
 
 - 팀 인터뷰를 넣었다(`scripts/team.mjs`). 팀 파일을 손으로 고치는 대신 리드가 사용자에게 물어 정한다. `detect`가 설치된 CLI와 지금 팀, 물을 것을 내고, `propose`가 답으로 구성안과 이유를 만들며, `apply`는 사용자가 본 구성안의 digest가 있을 때만 쓴다(이전 파일은 `.bak`). 묻는 것은 CLI별 사용 여부와 구독이 끝나는 날, agy의 인증 방식, 우선순위다. 팀 파일의 일꾼에 `until`(마지막 날)을 적을 수 있고, 지나면 새 작업에서 빠진다. 인터뷰가 쓴 팀 파일은 사용자가 정하지 않은 모델을 적지 않아 기본 모델 변경을 따라간다. 설명은 `references/configuration.md`의 "팀 인터뷰". 실제 리드 세션으로 인터뷰를 돌려 보지는 않았다.

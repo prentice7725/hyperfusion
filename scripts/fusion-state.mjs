@@ -36,6 +36,7 @@ import {validateLimits,assertBudget,budgetStatus} from './budgets.mjs';
 import {ensureControl,isLegacy,migrate,controlRoot,controlPath,acquireLock} from './control-dir.mjs';
 import {ignoredManifest,ignoredChanges,runCommands,failureFeedback,globRegex,operatorIgnoredAllow,passingAcceptanceRecord} from './acceptance.mjs';
 import {readRoundMonitors,formatWatch} from './worker-monitor.mjs';
+import {changeReport,changeReportFile} from './change-report.mjs';
 import {readStatusLine} from './status-line.mjs';
 import {takeReconciliation,reconciliationPlan,publicPlan,operationName,revalidateProcesses,assertReconciliationGrant} from './reconciliation.mjs';
 import {captureFindings,recordFindingMap,findingLedger,findingSummary,safeFindingSummary,revisionPacket,resolveFinding,findingDispositions} from './finding-ledger.mjs';
@@ -919,6 +920,12 @@ function openLeadGate(c,{recommendation,pass_forbidden,reviewers,panel_status,ve
     .map(t=>({command:String(t.command).slice(0,200),environment_error:String(t.environment_error).slice(0,300)}));
   const acceptance=c.optional(`acceptance-${n}-finish.json`);
   if(acceptance)evidence.push(`acceptance-${n}-finish.json`);
+  // 작업 유형을 넘는 구조 변경이 있을 때만 패킷에 올린다(관측 전용: 추천과 pass 가능 여부는 바꾸지 않는다).
+  const structure=c.optional(changeReportFile(n));
+  const overProfile=structure&&!structure.judgement?.ok?{profile:structure.profile_declared,fits:structure.fits,
+    blocked:structure.judgement.blocked.slice(0,10).map(x=>`${x.type} ${x.path}: ${x.detail}`),needs_approval:structure.judgement.needs_approval.slice(0,10).map(x=>`${x.type} ${x.path}: ${x.detail}`),
+    not_measured:structure.unverified,file:changeReportFile(n)}:null;
+  if(overProfile)evidence.push(changeReportFile(n));
   for(const run of runs)if(run.file)evidence.push(run.file);
   const packet={version:1,finding_summary:safeFindingSummary(s,c.taskdir()),task_id:s.task_id,round:n,owner:s.owner,model:dispatch?.cli?.model??null,
     effort:implementDispatch(s,s.owner).options.reasoning_effort??null,criticality:s.assignment?.criticality??'standard',
@@ -927,6 +934,7 @@ function openLeadGate(c,{recommendation,pass_forbidden,reviewers,panel_status,ve
     acceptance:acceptance?{status:acceptance.status,quiescent:acceptance.quiescent===true,file:`acceptance-${n}-finish.json`}:{status:'not_recorded'},
     criteria:(brief?.success_criteria??[]).slice(0,36).map(text=>String(text).slice(0,180)),panel_status,
     ...(environmentFailures.length?{environment_failures:environmentFailures}:{}),
+    ...(overProfile?{structure_over_profile:overProfile}:{}),
     ...(s.auto_redos?.length?{delegated_redos:delegatedRedos(s)}:{}),
     review_gaps:coverage.gaps,repeated_criteria:repeated,risk_paths:plan.risk,unsupported_rejections:(s.review_results?.[n]??[]).filter(r=>r.ok&&r.evidence===false).map(r=>r.executor),planned_reviewers:plan.reviewers,substitutes:coverage.substitutes,same_family_reviewers:coverage.same_family,
     quota:quotaReport(c.root),usage:runs.map(r=>({executor:r.executor,role:r.role,tokens:r.tokens,cost_usd:r.cost_usd,file:r.file})),
@@ -1364,6 +1372,8 @@ function finish(c,input) {
     return s;
   }
   recordFindingMap(c.root,s,c.taskdir(),post);
+  // 변경 종류 보고(관측 전용): 작업이 지금까지 들인 구조 변경(새 의존성·테이블·소스 파일 등)을 남긴다. 실패해도 라운드에는 영향이 없다.
+  try{c.art(changeReportFile(n),changeReport(c.root,{changed:[...stillChanged].sort(),profile:brief.change_profile,task_id:s.task_id,round:n,executor:s.owner}));}catch{/* observation only */}
   // 일꾼이 제안한 교훈은 장부에만 올린다. 리드가 승인해야 기억에 저장된다.
   // 기억 장부는 선택 기능이다. 실패해도 이미 검증을 통과한 라운드를 버리지 않고 사실만 남긴다.
   if(memoryOn(c)&&input.result.memory_candidates?.length){

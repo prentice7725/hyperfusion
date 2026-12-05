@@ -1,3 +1,4 @@
+import {validChangeProfile} from './change-report.mjs';
 import {checkPrior} from './memory-policy.mjs';
 import {checkBashRules} from './bash-policy.mjs';
 import {checkAcceptanceMap} from './ac-trace.mjs';
@@ -48,6 +49,8 @@ export function brief(v) {
  // 라우팅 힌트. 없으면 기본 규칙으로 간다.
  requireThat(v.task_kind===undefined||['code','ui','image-asset','tests','refactor','docs'].includes(v.task_kind),'Invalid task_kind');
  requireThat(v.difficulty===undefined||['low','medium','high'].includes(v.difficulty),'Invalid difficulty');
+ // 작업 유형(change-report.mjs). 이 작업이 들일 수 있는 변경의 종류를 정한다. 지금은 보고에만 쓰고 없으면 PATCH로 본다.
+ requireThat(validChangeProfile(v.change_profile),'Invalid change_profile (PATCH, FEATURE or ARCHITECTURE)');
  // 수용 테스트. 컨트롤러가 finish 직후와 VERIFY에서 직접 실행한다. 리드가 쓴 brief에서만 받는다.
  requireThat(v.acceptance_commands===undefined||(Array.isArray(v.acceptance_commands)&&v.acceptance_commands.length>0&&v.acceptance_commands.length<=10
   &&v.acceptance_commands.every(x=>str(x)&&x.length<=500&&!CONTROL.test(x))),'Invalid acceptance_commands (1-10 single-line commands)');
