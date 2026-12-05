@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {extractResult,resultSchema,consultSchema,prompt,ACCEPTANCE,RUN_TESTS,WORKER_BOUNDARIES,REVIEW_BOUNDARIES} from '../scripts/adapters/common.mjs';
+import {extractResult,resultSchema,consultSchema,prompt,ACCEPTANCE,RUN_TESTS,WORKER_BOUNDARIES,REVIEW_BOUNDARIES,SAME_FAILURE,REVIEW_SCOPE} from '../scripts/adapters/common.mjs';
 import {commandOrders as claudeOrders} from '../scripts/adapters/claude.mjs';
 import {strictSchema} from '../scripts/adapters/codex.mjs';
 import {commandOrders,currentResult,dispatch as agyDispatch} from '../scripts/adapters/antigravity.mjs';
@@ -91,6 +91,25 @@ test('workers and reviewers get the boundary checklist',()=>{
   const p=JSON.parse(prompt({task_id:'t',consult:{id:'c1',member:'m1',mode}},{owner:'sol'}));
   assert.ok(p.result_rules.includes(REVIEW_BOUNDARIES),mode);
   assert.ok(!p.instructions.includes(WORKER_BOUNDARIES),mode);
+ }
+});
+// 같은 실패를 조건만 바꿔 되풀이하는 일꾼과, 라운드마다 새 지적을 내는 리뷰어를 줄인다.
+test('workers stop at a repeated failure, and only the reviewer of record is held to this change',()=>{
+ assert.match(SAME_FAILURE,/same failure twice/i);
+ assert.match(SAME_FAILURE,/return blocked/);
+ assert.match(SAME_FAILURE,/timeout, a retry count, an output path or a wrapper/);
+ const worker=JSON.parse(prompt(agyBrief({}),{owner:'grok'})).instructions;
+ assert.ok(worker.includes(SAME_FAILURE));
+ assert.ok(worker.indexOf(SAME_FAILURE)>worker.indexOf(RUN_TESTS),'the stop rule follows the order to run tests');
+ assert.ok(!worker.includes(REVIEW_SCOPE));
+ assert.match(REVIEW_SCOPE,/only defects this change introduces, all of them in this review/);
+ assert.match(REVIEW_SCOPE,/unless it loses data, breaks security or cannot recover/);
+ assert.match(REVIEW_SCOPE,/do not reopen what an earlier review accepted/);
+ const consult=mode=>JSON.parse(prompt({task_id:'t',consult:{id:'c1',member:'m1',mode}},{owner:'sol'})).instructions;
+ assert.ok(consult('review').includes(REVIEW_SCOPE));
+ for(const mode of ['advisor','committee']){
+  assert.ok(!consult(mode).includes(REVIEW_SCOPE),mode);
+  assert.ok(!consult(mode).includes(SAME_FAILURE),mode);
  }
 });
 test('only Codex reviewers are told they may run read-only shell commands',()=>{

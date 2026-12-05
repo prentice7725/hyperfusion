@@ -50,11 +50,18 @@ export const RUN_TESTS='Do not stop at a plan or a partial patch. Write the code
 export const BOUNDARY_ITEMS='null and undefined (an absent value as a missing key versus null), empty strings, arrays and objects, zero, negative and limit numbers, every enum value and both booleans, dates at month and year ends, leap days and time zones, concurrent or repeated runs, and non-ASCII text';
 export const WORKER_BOUNDARIES=`Before reporting, check the boundaries your change handles and cover them with tests you add or run: ${BOUNDARY_ITEMS}. Skip kinds your change does not touch. Where the brief does not fix how an absent or skipped value looks, follow the surrounding code and state your choice in summary.`;
 export const REVIEW_BOUNDARIES=`Check the boundaries the change handles: ${BOUNDARY_ITEMS}. Report an unhandled boundary that a success criterion depends on. When the brief leaves a representation open (missing key versus null, for example), name the choice the code made in a minor finding instead of a blocker.`;
+// L03에서 Grok은 20분 동안 도구를 71번 쓰고도 끝내지 못했다(round-timeout.mjs). 같은 실패를 조건만 바꿔 되풀이하면 라운드 상한까지 간다.
+// 두 번째 같은 실패에서 멈추고 보고하게 한다. 문장은 mixdog의 일꾼 규칙(src/rules/agent/AGENT.md, Apache-2.0)을 참고해 이 계약의 상태값에 맞췄다.
+export const SAME_FAILURE='The same failure twice (the same error, timeout or hang) means you are stuck. Diagnose the cause once; if you cannot find it, stop and return blocked with the decisive error in unresolved. Changing only a timeout, a retry count, an output path or a wrapper is not a relevant change: do not rerun for it.';
+// 리뷰가 라운드마다 새 지적을 내면 수렴하지 않는다(NOT_CONVERGING은 그 뒤에야 잡는다). 이 변경이 만든 결함을 첫 리뷰에서 다 내고,
+// 실제 사용이 닿지 않는 경우와 원래 있던 결함으로는 막지 않게 한다. mixdog의 리뷰어 규칙(src/agents/reviewer/AGENT.md, Apache-2.0)을 참고했다.
+export const REVIEW_SCOPE='Report only defects this change introduces, all of them in this review, most severe first. A case no real use reaches (a hypothetical input, an ordering the design rules out) is a minor finding, never a blocker or major, unless it loses data, breaks security or cannot recover. Defects that were there before this change get one minor finding in total and do not block. When context.recent_reviews shows an earlier rejection, recheck what was rejected and what the fix touched; do not reopen what an earlier review accepted, and name a blocker or major that was missed earlier as missed earlier.';
 const IMPLEMENT_ORDERS=[
  'You are a worker, not a planner. Execute exactly this brief until every success criterion holds, then stop.',
  'If lead_feedback is present, every item in it is a blocking order from the lead. Items with file/line point at the exact spot. Address each one; ignoring any of them fails the round.',
  'Do not commit, stage, push, deploy, delegate, touch .fusion or .git, or edit outside scope.paths.',
  RUN_TESTS,
+ SAME_FAILURE,
  WORKER_BOUNDARIES,
  'If the brief itself is wrong or insufficient, return needs_decision with the concrete question instead of guessing.',
  'Stop every command and child process before returning. Returning ends your write authority.',
@@ -75,6 +82,7 @@ const CONSULT_ORDERS={
   'Check the actual change (context.diff, and read new files directly) against every success criterion. pass only if every criterion is met by code you read and nothing in scope regresses.',
   'context.last_result deliberately withholds the worker\'s own summary, test claims and risk notes (see claims_withheld), and recent_reviews carries only earlier blocking criteria. Judge from the code and context.controller_acceptance, not from anyone\'s conclusion.',
   'When context.acceptance_tests is present, those protected tests decide acceptance and were written by the lead before the worker started. Check them against the objective and every success criterion: a criterion no test exercises, a tautological assertion, or a test that passes for the wrong reason is a finding at the test file and line. The worker cannot change a protected test, so report it with verdict decision instead of redo.',
+  REVIEW_SCOPE,
   'For anything but pass, blocking_criteria must list each unmet criterion id (e.g. AC2) or a short concrete defect. Every finding needs file and line so the next worker can act without the lead re-reading the diff.',
   'A redo or alternative counts only with at least one blocker or major finding at a real line (line >= 1) that shows the defect. Without one, your rejection is treated as advisory and the lead may overrule it.',
   'Verdict: redo when the same worker can fix it, alternative when the approach itself is wrong, decision only when requirements or architecture are ambiguous and the lead must choose.'],
