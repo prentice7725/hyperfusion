@@ -87,7 +87,7 @@ Opus가 코드를 쓰고 테스트를 돌리며 긴 로그를 읽으면 비싼 �
 | Luna | `gpt-6-luna` (Codex) | 작은 수정, 반복적인 대량 편집 |
 | Haiku | `claude-haiku-5-5` | 쉬운 코드, 문서, 테스트 보강 |
 | Antigravity | `agy` (Gemini 4 Hydrogen high) | UI, 프론트엔드, 문서. 개인 구글 요금제로는 쓰지 않는다([안전에 대해](#안전에-대해) 참고) |
-| Sol | `gpt-6.1-sol` (Codex) | 주로 리뷰와 상담 |
+| Sol | `gpt-6.2-sol` (Codex) | 주로 리뷰와 상담 |
 
 ### 등급과 배치
 

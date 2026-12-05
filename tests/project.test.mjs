@@ -32,7 +32,7 @@ test('roster lists every member with default role, model and install state',t=>{
  const f=setup(t);const r=project.roster(f.root);
  assert.deepEqual(r.map(x=>x.member),['sonnet','grok','antigravity','haiku','luna','terra','sol']);
  assert.equal(r.find(x=>x.member==='terra').model,'gpt-6.1-terra');assert.equal(r.find(x=>x.member==='terra').implementer,true);
- assert.equal(r.find(x=>x.member==='sol').model,'gpt-6.1-sol');assert.equal(r.find(x=>x.member==='sol').implementer,false);
+ assert.equal(r.find(x=>x.member==='sol').model,'gpt-6.2-sol');assert.equal(r.find(x=>x.member==='sol').implementer,false);
  assert.equal(r.find(x=>x.member==='luna').model,'gpt-6-luna');assert.ok(r.every(x=>x.installed));
 });
 test('a plan must decide on every member, give reasons, and keep Sol a reviewer',t=>{
@@ -48,7 +48,7 @@ test('the team report shows roles, models, exclusions, milestones and who goes f
  const f=setup(t);const out=project.propose(f.root,plan());
  assert.equal(out.status,'PROPOSED');const r=out.report;
  assert.match(r,/팀 구성안 \(rev 1, 승인 대기\)/);
- assert.match(r,/\| sol \| gpt-6\.1-sol \| 리뷰 전담 \| 리뷰 \|/);
+ assert.match(r,/\| sol \| gpt-6\.2-sol \| 리뷰 전담 \| 리뷰 \|/);
  // 표 칸 안의 '|'가 칸을 깨지 않는다.
  assert.ok(r.includes('`code:medium\\|high`'));for(const row of r.split('\n').filter(l=>l.startsWith('| sonnet')))assert.equal(row.split(/(?<!\\)\|/).length-2,6);
  assert.match(r,/\| antigravity \| UI 작업이 없음 \|/);

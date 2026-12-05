@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- GPT-6.2를 등록하고 Sol(리뷰 전담)의 기본 모델을 `gpt-6.1-sol`에서 `gpt-6.2-sol`로 바꿨다. 모델 레지스트리에 `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6-astra`가 들어갔다(OpenAI의 Codex 모델 문서 기준, 2026-12-05 확인). Terra(`gpt-6.1-terra`)와 Luna(`gpt-6-luna`)는 6.2가 없어 그대로다. 설정이나 팀 파일에 `gpt-6.1-sol`을 직접 적어 둔 곳은 바뀌지 않는다: `--write-team`이 쓴 팀 파일에는 모델이 적혀 있으니 `members.sol.model`을 고쳐야 6.2로 돈다. 6.2 Sol은 새 Codex CLI가 필요하니 `setup-doctor --smoke=sol`로 확인한다. 실제 Codex로는 돌려 보지 않았다.
+- 일꾼과 리뷰어 지시문에 규칙을 하나씩 더했다. 일꾼은 같은 실패(같은 오류, 시간 초과, 멈춤)가 두 번 나오면 원인을 한 번 진단하고 못 찾으면 `blocked`로 보고한다. 타임아웃·재시도 횟수·출력 경로만 바꿔 다시 돌리지 않는다. 판정 책임 리뷰어(`review` 모드)는 이 변경이 만든 결함만 첫 리뷰에서 전부 내고, 실제 사용이 닿지 않는 경우와 원래 있던 결함으로는 막지 않으며, 앞선 리뷰가 받아들인 것을 다시 열지 않는다. mixdog(Apache-2.0)의 일꾼·리뷰어 규칙을 참고했다. 효과는 아직 재지 않았다.
 - 일꾼이 리드에게 물은 라운드를 리뷰나 `decide` 없이 넘기면 다음 `begin`이 `WORKER_QUESTION_UNANSWERED`로 멈추고, `next`가 `decide`를 권한다. 리드는 REDO·ALTERNATIVE_REQUIRED에서도 `decide`로 답할 수 있고(단계는 그대로), 답은 다음 일꾼 지시 맨 앞에 간다. 5회차 L03에서 2라운드의 질문이 `recover`로 REDO가 되며 묻혔고, 3라운드가 30분 뒤 같은 질문을 다시 했다. 설명은 `references/operations.md`.
 
 - 결과 없이 끝난 라운드의 컨트롤러 안내가 `finish`로 넘긴 결과(`raw-result-N.json`)도 결과로 본다. 리드가 결과를 직접 넘긴 라운드에 안내가 잘못 붙었다.
