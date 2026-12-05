@@ -129,7 +129,7 @@ Claude Code에서 Opus 5.5를 고르고 이렇게 쓴다.
 ### 설정과 가드 훅
 
 - **설치 점검:** `node scripts/setup-doctor.mjs <저장소>`가 설치된 CLI를 보고 알맞은 설정을 추천한다.
-- **팀 파일:** `--write-team`을 붙이면 설치된 CLI로 `~/.hyperfusion/team.json` 초안을 쓴다. 쓸 일꾼, 모델, 추론 강도를 그 파일에서 고친다. → [팀 파일](references/configuration.md#이-컴퓨터의-팀-파일-hyperfusionteamjson)
+- **팀 파일:** `~/.hyperfusion/team.json`이 이 컴퓨터에서 쓸 일꾼, 모델, 추론 강도를 정한다. 리드가 어떤 CLI를 쓰는지와 구독이 끝나는 날을 물어 구성안을 만들고, 동의한 뒤에만 쓴다. `--write-team`으로 초안을 쓰고 직접 고쳐도 된다. → [팀 파일](references/configuration.md#이-컴퓨터의-팀-파일-hyperfusionteamjson)
 - **설정 파일:** 대상 저장소의 `hyperfusion.config.json`이다. 예시는 `hyperfusion.config.example.json`에 있다.
 - **리드 가드 훅(권장):** `npm run guard:settings`가 출력하는 `hooks`를 `~/.claude/settings.json`에 합친다. 일꾼에게 lease나 예산이 남아 있는 동안 리드가 Edit·Write 도구로 파일을 고치지 못하게 막는다. Bash로 쓴 변경은 막지 않으며, 라운드 사이 스냅샷 비교가 잡는다. → [자세히](references/details.md#설치와-사용)
 
@@ -154,7 +154,7 @@ Claude Code에서 Opus 5.5를 고르고 이렇게 쓴다.
 ## 더 읽을거리
 
 - [상세 설명](references/details.md): 전체 기능, 적응형 리뷰, 벤더 설정, 측정, 보안, 테스트
-- [CHANGELOG](CHANGELOG.md): 버전별 변경. 지금 패키지 버전은 `0.35.0`이다.
+- [CHANGELOG](CHANGELOG.md): 버전별 변경. 지금 패키지 버전은 `0.36.0`이다.
 - 처음이면 [runtime](references/runtime.md)(명령)과 [configuration](references/configuration.md)(설정)부터 본다. 리드용 영어 요약은 [executor-quickstart](references/executor-quickstart.md)(영어)에 있다.
 
 아래 표에서 `(en)` 표기가 있는 문서는 영어, 나머지는 한국어다.

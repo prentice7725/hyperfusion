@@ -129,7 +129,7 @@ Claude Code で Opus 5.5 を選び、次のように呼び出します。
 ### 設定とガードフック
 
 - **環境チェック：** `node scripts/setup-doctor.mjs <リポジトリ>` がインストール済みの CLI を調べ、合う設定を提案します。
-- **チームファイル：** `--write-team` を付けると、インストール済みの CLI から `~/.hyperfusion/team.json` の下書きを作ります。使うワーカー、モデル、推論強度はこのファイルで調整します。→ [チームファイル](references/configuration.md#이-컴퓨터의-팀-파일-hyperfusionteamjson)（韓国語）
+- **チームファイル：** `~/.hyperfusion/team.json` が、このマシンで使うワーカー、モデル、推論強度を決めます。リードが、どの CLI を使うかとサブスクリプションの終了日を尋ねて構成案を作り、同意を得てから書き込みます。`--write-team` で下書きを作り、手で編集することもできます。→ [チームファイル](references/configuration.md#이-컴퓨터의-팀-파일-hyperfusionteamjson)（韓国語）
 - **リポジトリ設定：** 対象リポジトリの `hyperfusion.config.json` に置きます。例は `hyperfusion.config.example.json` にあります。
 - **リードガードフック（推奨）：** `npm run guard:settings` が出力する `hooks` を `~/.claude/settings.json` にマージします。ワーカーに lease や予算が残っている間、リードが Edit・Write ツールでファイルを編集しないようブロックします。Bash での書き込みは止めず、ラウンド間のスナップショット比較で検出します。→ [詳細](references/details.ja.md#インストールと使い方)
 
@@ -154,7 +154,7 @@ Claude Code で Opus 5.5 を選び、次のように呼び出します。
 ## 関連ドキュメント
 
 - [詳細説明](references/details.ja.md)：全機能、適応型レビュー、ベンダー設定、測定、セキュリティ、テスト
-- [CHANGELOG](CHANGELOG.md)（韓国語）：バージョンごとの変更履歴。現在のパッケージバージョンは `0.35.0` です。
+- [CHANGELOG](CHANGELOG.md)（韓国語）：バージョンごとの変更履歴。現在のパッケージバージョンは `0.36.0` です。
 - 初めて使う場合は [runtime](references/runtime.md)（韓国語・コマンド）と [configuration](references/configuration.md)（韓国語・設定）からご覧ください。リード向けの英語サマリーは [executor-quickstart](references/executor-quickstart.md)（英語）です。
 
 下の表では、`(ko)` が韓国語、`(en)` が英語のドキュメントを指します。

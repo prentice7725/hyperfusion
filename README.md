@@ -129,7 +129,7 @@ At any stage, `node scripts/fusion-state.mjs next <repository>` prints the next 
 ### Configuration and hooks
 
 - **Check the setup:** `node scripts/setup-doctor.mjs <repository>` inspects your installed CLIs and recommends a configuration.
-- **Team file:** add `--write-team` to draft `~/.hyperfusion/team.json` from your installed CLIs. Edit that file to pick the active workers, models, and reasoning efforts on this machine. → [Team file](references/configuration.md#이-컴퓨터의-팀-파일-hyperfusionteamjson) (Korean)
+- **Team file:** `~/.hyperfusion/team.json` holds the active workers, models, and reasoning efforts on this machine. The lead sets it by asking you (which CLIs you use and when a subscription ends) and applies the proposal only after you agree; you can also draft it with `--write-team` and edit it by hand. → [Team file](references/configuration.md#이-컴퓨터의-팀-파일-hyperfusionteamjson) (Korean)
 - **Repository configuration:** `hyperfusion.config.json` in the target repository. See `hyperfusion.config.example.json`.
 - **Lead guard hooks (recommended):** merge the `hooks` output from `npm run guard:settings` into `~/.claude/settings.json`. They prevent the lead from editing files with Edit and Write tools while a worker holds the lease or worker budget remains. They do not block Bash writes; the snapshot check between rounds catches those. → [Details](references/details.en.md#installation-and-usage)
 
@@ -154,7 +154,7 @@ Disable the worker in your team file (`"antigravity": {"enabled": false}`), or u
 ## More to read
 
 - [Details](references/details.en.md): all features, adaptive review, vendor settings, measurement, security, and tests
-- [CHANGELOG](CHANGELOG.md) (Korean): changes by version. The current package version is `0.35.0`.
+- [CHANGELOG](CHANGELOG.md) (Korean): changes by version. The current package version is `0.36.0`.
 - New here? Start with [runtime](references/runtime.md) (Korean; commands) and [configuration](references/configuration.md) (Korean; settings). The English quick reference for the lead is [executor-quickstart](references/executor-quickstart.md).
 
 In the topic table below, links marked `(ko)` point to Korean documentation; all other links are in English.
