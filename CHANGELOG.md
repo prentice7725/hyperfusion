@@ -4,6 +4,9 @@
 
 ## Unreleased
 
+- 반복 벤치마크 비교(`benchmark.mjs compare-repeated`)가 케이스 단위로 짝지은 통계를 함께 낸다(`statistics`). 같은 케이스의 반복은 케이스 안에서 평균하고, 케이스별 차이(candidate - current)의 평균, 95% 구간(케이스와 반복을 두 단계로 다시 뽑는 부트스트랩), 양측 부호 뒤집기 순열 검정의 p값, 그 케이스 수로 낼 수 있는 가장 작은 p값을 성공률, 리드 환산 토큰, 공급자 비용, 실행 시간에 대해 적는다. 빠진 실행이 있으면 `statistics`는 `null`이고, 미측정 값은 채우지 않고 그 케이스를 뺀다(`dropped`). 판정(`decision`)과 `rollout:"not_authorized"`는 그대로다. 계산은 `scripts/benchmark-stats.mjs`에 있고 난수 씨앗이 고정이라 같은 입력은 같은 결과를 낸다.
+- 리드가 라운드마다 일꾼 시간 제한을 정할 수 있다(brief의 `round_timeout_ms`, 60000~7200000). 적지 않으면 이전과 같다(구현 40분, 또는 `executors.<이름>.timeout_ms`). 운영자 설정값은 상한으로 남아 brief가 넘지 못하고, 작업 경과 시간 예산도 그대로다. Antigravity의 `--print-timeout`도 같은 값에서 30초를 뺀다. 브리지가 적용한 값을 `launch-<N>.json`의 `timeout_ms`에 남긴다. 리뷰·상담의 시간 제한은 바뀌지 않았다.
+- 일꾼 지시문 무게 설정 `worker_brief`를 넣었다(옵트인, 기본 동작 변화 없음). `"lean"`이면 구현 지시문에서 경계와 계약(범위, 금지 행위, `lead_feedback`, 결과 형식, 수용 명령 안내)은 같은 문장으로 남기고 일하는 방법을 정한 문장(돌릴 테스트, 같은 실패 규칙, 경계값 목록)을 뺀다. 모두에게 한 값을 주거나 실행기 이름별로 준다. 값은 `coding_policy`처럼 작업 설정에서만 오고 발송 검증이 같은 값으로 지시문을 다시 만든다. 효과는 재지 않았다: 실제 모델로 켠 쪽과 끈 쪽을 `compare-repeated`로 비교한 뒤에 쓸 실행기를 정한다([설정](references/configuration.md)의 "일꾼 지시문 무게").
 - 변경 종류 보고를 넣었다(관측 전용). `finish`가 검증을 통과한 라운드마다 작업이 들인 구조 변경(신규 의존성, 테이블·프로시저, 소스 파일, 공개 API 변경)을 `change-report-<N>.json`에 남긴다. brief에 `change_profile`(`PATCH`·`FEATURE`·`ARCHITECTURE`, 기본 `PATCH`)을 적을 수 있고, 작업 유형을 넘는 변경이 있으면 리드 패킷에 `structure_over_profile`이 붙는다. 일꾼을 되돌리지 않고 추천과 판정도 바꾸지 않는다. 아키텍처 변경, 무관한 리팩터링, 요청하지 않은 기능은 재지 못해 `unverified`로 적는다. `node scripts/change-report.mjs REPO`로 모아 본다. 설명은 `references/change-report.md`.
 
 ## 0.36.0 — 2026-12-05

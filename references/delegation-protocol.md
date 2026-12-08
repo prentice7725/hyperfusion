@@ -32,6 +32,8 @@
 
 `task_kind`/`difficulty`는 배치 힌트다([routing.md](routing.md)). 종류가 섞인 작업은 쪼갠다.
 
+`round_timeout_ms`(선택, 60000~7200000)는 이 라운드의 일꾼 시간 제한이다. 작업 크기는 리드가 가장 잘 아므로 라운드마다 정한다: 작은 수정은 줄여 멈춘 일꾼을 일찍 드러내고, 큰 작업은 기본 40분보다 늘린다. 계약 필드가 아니라 라운드마다 달라도 되고, 적지 않은 라운드는 기본값으로 돌아간다. 운영자가 설정에 적은 `executors.<이름>.timeout_ms`는 넘지 못하고(작은 쪽을 쓴다), 작업 경과 시간 예산도 그대로 적용된다. 실제로 적용한 값은 `launch-<N>.json`의 `timeout_ms`에 남는다. 리뷰·상담의 시간 제한은 바뀌지 않는다.
+
 ## 재지시 명령서 (`lead_feedback`)
 
 PLAN 이후의 모든 일꾼 begin(REDO, ALTERNATIVE_REQUIRED)에는 비어 있지 않은 `lead_feedback` 문자열 배열이 필수다. 직전 반려의 `blocking_criteria`를 실행 가능한 명령으로 바꿔 쓴다.

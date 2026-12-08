@@ -52,6 +52,7 @@ import {SANDBOX_REPORT,sandboxFailureFile,WORKER_TEMP_DIR} from './codex-sandbox
 import {LIMIT_FAILURE_FILE,limitFailureFile} from './provider-limit.mjs';
 import {independent,memberEligible} from './model-registry.mjs';
 import {suspension,suspensionMessage,seatAllowed,seatRefusal} from './worker-pacing.mjs';
+import {briefStyle} from './worker-brief.mjs';
 
 const BRIDGE=fileURLToPath(new URL('./executor-bridge.mjs',import.meta.url));
 // 상담 위원에게 직접 넣어 주는 diff의 최대 길이. 12,000자로는 리뷰어가 변경 대부분을 보지 못했다.
@@ -1231,8 +1232,8 @@ function begin(c,input) {
   const session=a?(s.sessions[owner]??a.newSession()):null;
   const resume=!!(a&&s.sessions[owner]);
   const promptFile=path.join(c.taskdir(),`prompt-${round}.txt`);
-  // coding_policy는 작업 설정에서만 온다. 리드 브리프의 같은 키는 덮어쓴다.
-  const brief={...input,repo_root:c.root,round,coding_policy:s.configuration.coding_policy,lead_model:s.configuration.lead_model};
+  // coding_policy와 brief_style은 작업 설정에서만 온다. 리드 브리프의 같은 키는 덮어쓴다.
+  const brief={...input,repo_root:c.root,round,coding_policy:s.configuration.coding_policy,brief_style:briefStyle(s.configuration.worker_brief,owner),lead_model:s.configuration.lead_model};
   const planned=implementDispatch(s,owner);
 
   // 프로브와 인자 검증은 lease 획득·시도 소모 전에 끝낸다.

@@ -4,7 +4,7 @@ import {assertCommandLine} from '../platform.mjs';
 import {workerEnv} from '../worker-env.mjs';
 import {memberBinary} from '../member-registry.mjs';
 import {selectAgyModel} from './agy-model.mjs';
-import {defaultTimeout} from '../round-timeout.mjs';
+import {defaultTimeout,implementTimeout} from '../round-timeout.mjs';
 import {cachedModels,cacheModels,assertNotSuspended,suspensionHit,recordSuspension,suspensionMessage} from '../worker-pacing.mjs';
 
 // Google Antigravity CLI(agy) 헤드리스 모드. 모든 플래그는 -p 앞에 와야 한다.
@@ -97,7 +97,8 @@ export function dispatch(brief,lease,{session,resume,probe:cli,promptFile,option
   ...(unsandboxed(options,brief)?[]:['--sandbox']),
   // 새 대화는 --new-project로 연다. 없으면 agy가 전역으로 활성화된 다른 프로젝트를 재사용해 엉뚱한 workspace의 플러그인·훅을 읽는다
   // (AionCore가 agy 1.1.13에서 실측). 재개 라운드는 --conversation이 그 대화의 프로젝트를 이어 쓰므로 붙이지 않는다. 모르는 agy에는 넘기지 않는다.
-...(cli.supports?.['--print-timeout']?['--print-timeout',printTimeout(options,brief?.consult?'consult':'implement')]:[]),
+  // 구현 라운드는 브리지와 같은 규칙(brief의 round_timeout_ms, 운영자 설정이 상한)으로 정한 시간에서 30초를 뺀다.
+  ...(cli.supports?.['--print-timeout']?['--print-timeout',brief?.consult?printTimeout(options,'consult'):printTimeout({timeout_ms:implementTimeout(brief?.round_timeout_ms,options.timeout_ms)})]:[]),
   ...(resume?['--conversation',session]:cli.supports?.['--new-project']?['--new-project']:[]),'-p',text];
  // 프롬프트를 명령줄로 넘기므로 Windows 길이 제한을 lease 획득 전에 확인한다.
  assertCommandLine(cli.executable,[...(cli.prefix_args??[]),...args],{hint:()=>oversizeHint(brief)});

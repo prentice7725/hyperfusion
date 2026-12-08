@@ -4,6 +4,7 @@ import {read,hash} from './artifact.mjs';
 import {implementDispatch,sameGrant,sameAssignment,assertImplementRound} from './review-plan.mjs';
 import {assertVendor} from './vendor-policy.mjs';
 import {consultExecutorOptions} from './executor-config.mjs';
+import {briefStyle} from './worker-brief.mjs';
 
 // 브리지는 dispatch 파일을 그대로 믿지 않는다. 컨트롤러가 쓴 brief와 상태에서 같은 요청을 다시 만들어 보고,
 // 실행 파일, 인자, 프롬프트가 하나라도 다르면 일꾼을 띄우지 않는다. 그래서 파일이 바뀌었어도 권한이 넓어지지 않는다.
@@ -39,8 +40,8 @@ export function verifyExecute(root,state,dir,request,lease) {
    assertImplementRound({...state,implement_grant:{...grant,round:null}},owner);
   }
  }
- // begin과 같은 규칙으로 만든다. coding_policy는 brief 파일이 아니라 작업 설정에서 온다.
- const brief={...read(path.join(dir,`brief-${n}.json`)),repo_root:root,round:n,coding_policy:state.configuration?.coding_policy,lead_model:state.configuration?.lead_model};
+ // begin과 같은 규칙으로 만든다. coding_policy와 brief_style은 brief 파일이 아니라 작업 설정에서 온다.
+ const brief={...read(path.join(dir,`brief-${n}.json`)),repo_root:root,round:n,coding_policy:state.configuration?.coding_policy,brief_style:briefStyle(state.configuration?.worker_brief,owner),lead_model:state.configuration?.lead_model};
  const planned=implementDispatch(state,owner);
  const expected=a.dispatch(brief,lease,{session:state.sessions?.[owner]??null,resume:!!request.cli?.resume,probe:a.probe(planned.options,{fresh:false}),promptFile:path.join(dir,`prompt-${n}.txt`),...planned});
  compare(`dispatch-${n}.json`,expected,request);

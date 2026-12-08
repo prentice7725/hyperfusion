@@ -3,6 +3,7 @@ import {checkPrior} from './memory-policy.mjs';
 import {checkBashRules} from './bash-policy.mjs';
 import {checkAcceptanceMap} from './ac-trace.mjs';
 import {scopeOverlap} from './preserve.mjs';
+import {validRoundTimeout,ROUND_TIMEOUT_LIMITS} from './round-timeout.mjs';
 const requireThat=(v,m)=>{if(!v)throw Error(m);};
 const str=v=>typeof v==='string'&&v.trim().length>0;
 const strs=v=>Array.isArray(v)&&v.every(str);
@@ -51,6 +52,8 @@ export function brief(v) {
  requireThat(v.difficulty===undefined||['low','medium','high'].includes(v.difficulty),'Invalid difficulty');
  // 작업 유형(change-report.mjs). 이 작업이 들일 수 있는 변경의 종류를 정한다. 지금은 보고에만 쓰고 없으면 PATCH로 본다.
  requireThat(validChangeProfile(v.change_profile),'Invalid change_profile (PATCH, FEATURE or ARCHITECTURE)');
+ // 이 라운드의 일꾼 시간 제한(round-timeout.mjs). 리드가 작업 크기에 맞춰 라운드마다 정한다. 계약 필드가 아니라 라운드마다 달라도 된다.
+ requireThat(validRoundTimeout(v.round_timeout_ms),`Invalid round_timeout_ms (${ROUND_TIMEOUT_LIMITS.min} to ${ROUND_TIMEOUT_LIMITS.max})`);
  // 수용 테스트. 컨트롤러가 finish 직후와 VERIFY에서 직접 실행한다. 리드가 쓴 brief에서만 받는다.
  requireThat(v.acceptance_commands===undefined||(Array.isArray(v.acceptance_commands)&&v.acceptance_commands.length>0&&v.acceptance_commands.length<=10
   &&v.acceptance_commands.every(x=>str(x)&&x.length<=500&&!CONTROL.test(x))),'Invalid acceptance_commands (1-10 single-line commands)');
