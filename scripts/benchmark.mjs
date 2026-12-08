@@ -78,7 +78,10 @@ export function compareRepeated(current,candidate,pricing=null,{repetitions=3,su
   return groups;
  };
  const left=group(current,'current'),right=group(candidate,'candidate'),gaps=[],trials=[];
- for(const [arm,records] of [['current',current],['candidate',candidate]])if(new Set(records.map(r=>r.comparison.implementation_ref)).size>1)gaps.push(`${arm}: implementation ref changed between repetitions`);
+ for(const [arm,records] of [['current',current],['candidate',candidate]]){
+  if(new Set(records.map(r=>r.comparison.implementation_ref)).size>1)gaps.push(`${arm}: implementation ref changed between repetitions`);
+  if(new Set(records.map(r=>r.comparison.variant??null)).size>1)gaps.push(`${arm}: variant changed between repetitions`);
+ }
  for(const c of cases)if(new Set([...current,...candidate].filter(r=>r.case_id===c.case_id).map(r=>r.comparison.protocol_digest)).size>1)gaps.push(`${c.case_id}: approved protocol changed between repetitions`);
  const text=v=>typeof v==='string'&&v.trim().length>0;
  for(let n=0;n<repetitions;n++){
@@ -93,7 +96,10 @@ export function compareRepeated(current,candidate,pricing=null,{repetitions=3,su
      if(!text(meta.implementation_ref)||!text(meta.cli_versions)||!text(meta.cache_conditions)||!text(meta.quota_timeouts)||!text(meta.human_help))gaps.push(`${n+1}/${row.case_id}/${arm}: missing experimental conditions`);
     }
     if(![1,2].includes(x.order)||![1,2].includes(y.order)||x.order===y.order)gaps.push(`${n+1}/${row.case_id}: invalid paired execution order`);
-    if(x.implementation_ref===y.implementation_ref)gaps.push(`${n+1}/${row.case_id}: current and candidate refs must differ`);
+    // variant는 같은 코드에서 설정만 바꾼 비교(예: worker_brief lean)를 적는다. 있으면 비어 있지 않은 글이어야 하고,
+    // ref가 같으면 두 쪽 모두 variant를 적고 서로 달라야 한다. 비교기는 적힌 값을 볼 뿐 설정을 실제로 바꿨는지는 확인하지 않는다.
+    for(const [arm,meta] of [['current',x],['candidate',y]])if(meta.variant!==undefined&&!text(meta.variant))gaps.push(`${n+1}/${row.case_id}/${arm}: invalid variant`);
+    if(x.implementation_ref===y.implementation_ref&&!(text(x.variant)&&text(y.variant)&&x.variant!==y.variant))gaps.push(`${n+1}/${row.case_id}: current and candidate must differ in implementation ref or variant`);
    }
    trials.push({repetition:n+1,...row,current_conditions:a?.comparison??null,candidate_conditions:b?.comparison??null,current_record:a??null,candidate_record:b??null});
   }
@@ -127,7 +133,7 @@ export function compareRepeated(current,candidate,pricing=null,{repetitions=3,su
   p95_wall_ratio:complete&&aWall>0&&known(bWall)?bWall/aWall:null,
   statistics,
   rollout:'not_authorized',
-  note:'Operator-supplied protocol/conditions; no model calls or automatic rollout. Failed trials remain in cost numerators. Missing provider cost or independent quality evidence stays unknown. A small repeated sample and its p95 are not statistical proof. statistics pairs the arms case by case (repetitions averaged inside a case): difference is candidate minus current, p_value a two-sided sign-flip permutation test, ci95 a two-level bootstrap. Several metrics are tested without correction, and a p_value does not authorize rollout.'};
+  note:'Operator-supplied protocol/conditions; no model calls or automatic rollout. Failed trials remain in cost numerators. Missing provider cost or independent quality evidence stays unknown. A small repeated sample and its p95 are not statistical proof. With one implementation ref in both arms, variant names the configuration difference; it is supplied metadata, not verified. statistics pairs the arms case by case (repetitions averaged inside a case): difference is candidate minus current, p_value a two-sided sign-flip permutation test, ci95 a two-level bootstrap. Several metrics are tested without correction, and a p_value does not authorize rollout.'};
 }
 if(isMain(import.meta.url)){
  try{

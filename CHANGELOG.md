@@ -4,6 +4,7 @@
 
 ## Unreleased
 
+- 반복 벤치마크 비교(`compare-repeated`)가 같은 커밋에서 설정만 바꾼 비교를 받는다. 비교 정보에 `variant`(설정 차이를 적은 짧은 글, 예: `"worker_brief=lean"`)를 적으면 두 쪽의 `implementation_ref`가 같아도 된다. 이때 두 쪽 `variant`는 서로 달라야 하고 한 쪽의 반복 사이에서는 같아야 한다. 그렇지 않으면 이전처럼 `incomplete`다. 전에는 ref가 같으면 늘 `incomplete`여서, `worker_brief`를 켠 쪽과 끈 쪽을 짝지어 재라는 안내를 따를 수 없었다. 비교기는 적힌 값만 보고 실제 설정은 확인하지 않는다.
 - 반복 벤치마크 비교(`benchmark.mjs compare-repeated`)가 케이스 단위로 짝지은 통계를 함께 낸다(`statistics`). 같은 케이스의 반복은 케이스 안에서 평균하고, 케이스별 차이(candidate - current)의 평균, 95% 구간(케이스와 반복을 두 단계로 다시 뽑는 부트스트랩), 양측 부호 뒤집기 순열 검정의 p값, 그 케이스 수로 낼 수 있는 가장 작은 p값을 성공률, 리드 환산 토큰, 공급자 비용, 실행 시간에 대해 적는다. 빠진 실행이 있으면 `statistics`는 `null`이고, 미측정 값은 채우지 않고 그 케이스를 뺀다(`dropped`). 판정(`decision`)과 `rollout:"not_authorized"`는 그대로다. 계산은 `scripts/benchmark-stats.mjs`에 있고 난수 씨앗이 고정이라 같은 입력은 같은 결과를 낸다.
 - 리드가 라운드마다 일꾼 시간 제한을 정할 수 있다(brief의 `round_timeout_ms`, 60000~7200000). 적지 않으면 이전과 같다(구현 40분, 또는 `executors.<이름>.timeout_ms`). 운영자 설정값은 상한으로 남아 brief가 넘지 못하고, 작업 경과 시간 예산도 그대로다. Antigravity의 `--print-timeout`도 같은 값에서 30초를 뺀다. 브리지가 적용한 값을 `launch-<N>.json`의 `timeout_ms`에 남긴다. 리뷰·상담의 시간 제한은 바뀌지 않았다.
 - 일꾼 지시문 무게 설정 `worker_brief`를 넣었다(옵트인, 기본 동작 변화 없음). `"lean"`이면 구현 지시문에서 경계와 계약(범위, 금지 행위, `lead_feedback`, 결과 형식, 수용 명령 안내)은 같은 문장으로 남기고 일하는 방법을 정한 문장(돌릴 테스트, 같은 실패 규칙, 경계값 목록)을 뺀다. 모두에게 한 값을 주거나 실행기 이름별로 준다. 값은 `coding_policy`처럼 작업 설정에서만 오고 발송 검증이 같은 값으로 지시문을 다시 만든다. 효과는 재지 않았다: 실제 모델로 켠 쪽과 끈 쪽을 `compare-repeated`로 비교한 뒤에 쓸 실행기를 정한다([설정](references/configuration.md)의 "일꾼 지시문 무게").
