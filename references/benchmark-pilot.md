@@ -15,7 +15,14 @@ Add `comparison` metadata to each actual metric record:
 ```
 
 Use `arm: "candidate"` in the other array and complementary execution order 1/2.
-Pin one implementation ref per arm. `protocol_digest` is an operator-computed
+Pin one implementation ref per arm. The arms normally run different refs. To
+compare one ref under two configurations (for example `worker_brief` on and
+off), give both arms the same ref and add `variant` to every record, a short
+label of the configuration difference that differs between arms and stays the
+same across an arm's repetitions (`"worker_brief=standard"` against
+`"worker_brief=lean"`). A same-ref comparison without differing variants is
+incomplete. Like the other metadata, the comparator checks the label, not the
+configuration the run actually used. `protocol_digest` is an operator-computed
 lowercase SHA-256 of the approved task, team, exact models/efforts, acceptance
 definitions and measurement scope. Keep it stable for each case across arms and
 repetitions; retain its source manifest with the experiment. The comparator

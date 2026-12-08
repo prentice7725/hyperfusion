@@ -102,3 +102,20 @@ test('paired differences are reproducible, exact for few cases and sampled for m
  assert.ok(many.p_value>0&&many.p_value<0.02&&many.ci95[0]>0);
  assert.deepEqual(pairedDifference([unit('a',[0],[1]),unit('b',[2],[5])]),pairedDifference([unit('a',[0],[1]),unit('b',[2],[5])]));
 });
+
+test('one implementation ref with differing variants is a complete comparison; same ref without them is not',()=>{
+ const sameRef=(arm,variant)=>{const r=rows(arm,arm==='current'?100:50);for(const x of r){x.comparison.implementation_ref='bd40ab0';if(variant!==undefined)x.comparison.variant=variant;}return r;};
+ const ok=compareRepeated(sameRef('current','worker_brief=standard'),sameRef('candidate','worker_brief=lean'));
+ assert.equal(ok.status,'recorded-repeated-comparison');assert.notEqual(ok.statistics,null);
+ assert.equal(ok.trials[0].candidate_conditions.variant,'worker_brief=lean');
+ for(const [a,b] of [[undefined,undefined],['lean',undefined],['lean','lean'],['','lean']]){
+  const result=compareRepeated(sameRef('current',a),sameRef('candidate',b));
+  assert.equal(result.status,'incomplete');assert.equal(result.statistics,null);
+  assert.ok(result.gaps.some(g=>g.includes('differ in implementation ref or variant')));
+ }
+ // 반복 사이에 variant가 바뀌면 같은 ref라도 비교를 내지 않는다.
+ const drift=sameRef('candidate','worker_brief=lean');drift[0].comparison.variant='worker_brief=other';
+ assert.ok(compareRepeated(sameRef('current','worker_brief=standard'),drift).gaps.includes('candidate: variant changed between repetitions'));
+ // 다른 ref에서는 variant가 없어도 된다(기존 비교).
+ assert.equal(compareRepeated(rows('current',100),rows('candidate',50)).status,'recorded-repeated-comparison');
+});
