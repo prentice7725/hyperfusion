@@ -6,6 +6,7 @@ import {weightedUsage,weightedClaude,validatePricing} from './usage-weights.mjs'
 import {prepareFixture,LARGE_CASES} from './benchmark-fixtures.mjs';
 import {startWindow,stopWindow,recoverWindow} from './benchmark-window.mjs';
 import {scoreTrial,recordScore,checkHidden} from './benchmark-quality.mjs';
+import {comparePairedMetrics} from './benchmark-stats.mjs';
 
 export const CASES=JSON.parse(fs.readFileSync(new URL('../references/benchmark-cases.json',import.meta.url),'utf8'));
 // core는 기존 10개 고정 과제, large는 실제 기능 커밋으로 만든 큰 과제다. 묶음끼리 섞어 비교하지 않는다.
@@ -111,6 +112,12 @@ export function compareRepeated(current,candidate,pricing=null,{repetitions=3,su
  const detection=rows=>{const known=rows.filter(r=>typeof r.buried_defect_detected==='boolean');
   return known.length?{planted:known.length,detected:known.filter(r=>r.buried_defect_detected).length,missed:known.filter(r=>!r.buried_defect_detected).length,unknown:rows.length-known.length}:null;};
  const providerReduction=reduction(provider(current),provider(candidate));
+ // 과제 단위로 짝지은 차이(candidate − current)와 그 p값·구간. 조건이 맞지 않으면(gaps) 감소율과 마찬가지로 내지 않는다.
+ const statistics=complete?comparePairedMetrics(current,candidate,{
+  success:r=>r.success?1:0,
+  lead_weighted:r=>weightedUsage(r.lead_usage,pricing).input_equivalent,
+  provider_cost_usd:r=>r.provider_cost_usd,
+  wall_ms:r=>r.wall_ms}):null;
  return {status:complete?'recorded-repeated-comparison':'incomplete',suite,expected_pairs:cases.length*repetitions,
   recorded_pairs:trials.filter(r=>r.status==='recorded').length,gaps,trials,
   current:{successes:successes(current),lead_weighted_per_success:weighted(current),provider_cost_per_success:provider(current),p95_wall_ms:aWall,quality:aQuality,defect_detection:detection(current)},
@@ -118,8 +125,9 @@ export function compareRepeated(current,candidate,pricing=null,{repetitions=3,su
   lead_weighted_reduction:leadReduction,provider_cost_reduction:providerReduction,
   guardrails_complete:complete&&allKnown(current,'provider_cost_usd')&&allKnown(candidate,'provider_cost_usd')&&aQuality!==null&&bQuality!==null&&known(aWall)&&known(bWall),
   p95_wall_ratio:complete&&aWall>0&&known(bWall)?bWall/aWall:null,
+  statistics,
   rollout:'not_authorized',
-  note:'Operator-supplied protocol/conditions; no model calls or automatic rollout. Failed trials remain in cost numerators. Missing provider cost or independent quality evidence stays unknown. A small repeated sample and its p95 are not statistical proof.'};
+  note:'Operator-supplied protocol/conditions; no model calls or automatic rollout. Failed trials remain in cost numerators. Missing provider cost or independent quality evidence stays unknown. A small repeated sample and its p95 are not statistical proof. statistics pairs the arms case by case (repetitions averaged inside a case): difference is candidate minus current, p_value a two-sided sign-flip permutation test, ci95 a two-level bootstrap. Several metrics are tested without correction, and a p_value does not authorize rollout.'};
 }
 if(isMain(import.meta.url)){
  try{

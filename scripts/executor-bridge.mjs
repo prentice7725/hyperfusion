@@ -23,7 +23,7 @@ import {maskTransport} from './redaction.mjs';
 import {watchProcessTree,recheckSurvivors} from './process-proof.mjs';
 import {recordCompletion,controllerDigest} from './reconciliation.mjs';
 import {openMonitor} from './worker-monitor.mjs';
-import {defaultTimeout} from './round-timeout.mjs';
+import {defaultTimeout,implementTimeout} from './round-timeout.mjs';
 import {createStallWatch,stallFile} from './stall-watch.mjs';
 import {attachObserverPane,herdrEnabled} from './herdr-observer.mjs';
 import {acquirePacing,intervalMs,cliOf,assertNotSuspended,suspensionHit,recordSuspension,suspensionMessage} from './worker-pacing.mjs';
@@ -34,9 +34,11 @@ const recordLimit=(dir,tag,executor,round,message)=>{
  try{immutable(path.join(dir,limitFailureFile(tag)),{executor,cli:MEMBERS[executor]?.binary??null,round,source:'bridge',message:String(message).slice(0,600),at:new Date().toISOString()});}catch{/* 이미 기록됨 */}
 };
 
-const timeoutFor=(root,state,executor,override,role='implement')=>{
+const timeoutFor=(root,state,executor,override,role='implement',briefMs)=>{
  // 일꾼별 timeout_ms 설정이 있으면 그 값, 없으면 구현 40분·리뷰와 상담 20분(round-timeout.mjs).
- const t=override??state.configuration?.executors?.[executor]?.timeout_ms??defaultTimeout(role);
+ // 구현 라운드는 리드가 brief에 적은 round_timeout_ms를 먼저 보고, 운영자 설정값은 그 상한이 된다.
+ const configured=state.configuration?.executors?.[executor]?.timeout_ms;
+ const t=override??(role==='implement'?implementTimeout(briefMs,configured):configured??defaultTimeout(role));
  if(!Number.isSafeInteger(t)||t<1)throw Error('Invalid timeout');
  const budget=assertBudget(root,state);
  return budget.remaining_wall_ms===null?t:Math.min(t,budget.remaining_wall_ms);
@@ -86,7 +88,7 @@ async function supervise(root,dir,tag,request,{timeoutMs,maxBytes,proveQuiescenc
  const monitor=proveQuiescence?watchProcessTree({reap:true,onSample:rows=>watch(()=>stall.processes(rows))}):null;
  try{
   // create-once 실행 표식이 크래시나 재실행에서도 중복 프로세스를 막는다.
-  immutable(path.join(dir,`launch-${tag}.json`),{executor:request.executor,bridge_pid:process.pid,session_id:request.cli.session_id,at:new Date().toISOString(),paced_ms:pace.paced_ms});
+  immutable(path.join(dir,`launch-${tag}.json`),{executor:request.executor,bridge_pid:process.pid,session_id:request.cli.session_id,at:new Date().toISOString(),paced_ms:pace.paced_ms,timeout_ms:timeoutMs});
   if(request.cli.prompt_file)fs.writeFileSync(request.cli.prompt_file,request.prompt,{flag:'wx',mode:0o600});
   // 스키마처럼 CLI가 파일 경로로 받는 입력. 컨트롤러가 정한 경로에 한 번만 쓴다.
   for(const f of request.cli.extra_files??[])fs.writeFileSync(f.path,f.content,{flag:'wx',mode:0o600});
@@ -194,8 +196,9 @@ export async function execute(root,{timeoutMs,maxBytes=8*1024*1024,proveQuiescen
  ensureControl(root);
  const state=read(controlPath(root,'state.json'));
  if(!executionAllowed(state))throw Error('No active executor round');
- timeoutMs=timeoutFor(root,state,state.owner,timeoutMs);
  const dir=controlPath(root,'tasks',state.task_id),n=state.iteration;
+ // brief-N.json은 컨트롤러가 쓴 뒤 바뀌지 않는다. 리드가 정한 라운드 시간 제한을 여기서 읽는다.
+ timeoutMs=timeoutFor(root,state,state.owner,timeoutMs,'implement',read(path.join(dir,`brief-${n}.json`)).round_timeout_ms);
  const request=read(path.join(dir,`dispatch-${n}.json`));
  const lease=assertLease(root,request.token);
  if(lease.owner!==state.owner||request.executor!==state.owner||lease.task_id!==state.task_id||lease.round!==n||request.task_id!==state.task_id||request.round!==n)throw Error('Executor writer provenance mismatch');

@@ -173,9 +173,22 @@ CLI registry의 기본 벤더 기준이며 임의 model override의 실 제공�
 - 프롬프트에 정책 id·SHA-256·출처를 남기고, 작업 지표에 `coding_policy`를 기록한다. 효과는 `benchmark.mjs compare-repeated`로 정책을 켠 쪽과 끈 쪽을 짝지어 재야 하며, Ponytail이 공개한 수치는 이 프로젝트의 절감 근거가 아니다.
 - 알 수 없는 이름은 설정 오류로 거절한다.
 
+## 일꾼 지시문 무게 (`worker_brief`)
+
+`"worker_brief":"lean"`을 넣으면 구현 라운드의 일꾼 지시문에서 일하는 방법을 정한 문장을 뺀다. 생략하거나 `"standard"`면 지시문은 이전과 같다. 실행기별로 다르게 주려면 `"worker_brief":{"opus":"lean","terra":"standard"}`처럼 이름과 값을 짝짓는다(적지 않은 실행기는 `standard`). 리뷰·상담 지시문은 바뀌지 않는다.
+
+- 남기는 것은 경계와 계약이다: 영어 사용, 저장소 지시문이 범위를 넓히지 못한다는 것, 비밀 파일 금지, `lead_feedback`은 명령이라는 것, 커밋·푸시·범위 밖 편집 금지, 브리프가 틀렸으면 `needs_decision`으로 묻는 것, 반환 전 프로세스 정리, 수용 명령 안내, 결과 형식과 결과 규칙. 표준 지시문과 같은 문장을 쓴다.
+- 빼는 것은 방법이다: 어떤 테스트를 돌릴지, 같은 실패가 두 번이면 멈추라는 것, 점검할 경계값 목록, "계획자가 아니라 일꾼"이라는 문장. 지시문 문장의 분량은 표준의 3분의 2쯤이다.
+- 권한은 그대로다. 범위, 쓰기 임대, 발송 검증, 수용 테스트, 스냅샷 검사는 지시문이 아니라 컨트롤러가 강제하므로 `lean`이어도 달라지지 않는다. 리드 브리프의 `brief_style` 키는 무시하고 작업 설정 값만 쓴다.
+- `coding_policy`와 함께 쓸 수 있다. 정책은 가벼운 지시문 뒤에도 붙는다.
+- 기본값이 아니고 모델 등급에 따라 자동으로 고르지도 않는다. 근거가 된 Freehand 논문(arXiv 2612.02442)은 최상위 모델은 짧은 지시문에서 더 잘하고 아래 등급 모델은 촘촘한 지시문에서 더 잘한다고 보고했지만, 그 수치는 이 프로젝트의 측정이 아니다. 어느 실행기에 `lean`을 줄지는 `benchmark.mjs compare-repeated`로 켠 쪽과 끈 쪽을 같은 케이스로 짝지어 잰 뒤에 정한다([파일럿 기준](benchmark-pilot.md)의 `statistics`). 작업 지표에 `worker_brief`가 기록된다.
+- 모르는 값이나 모르는 실행기 이름은 설정 오류로 거절한다.
+
 ## Codex 캐시·네트워크와 턴 상한
 
 `HF_CODEX_WRITABLE_ROOTS`는 이미 있는 절대 디렉터리의 JSON 배열, `HF_CODEX_NETWORK_ACCESS`는 `0` 또는 `1`이다. 구현에만 적용하며 읽기 전용 리뷰·상담에는 전달하지 않는다. 저장소의 동명 실행기 옵션은 권한을 넓히지 못한다. 홈 전체, 상태·CLI 설정·스킬·Git 메타데이터와 겹치는 경로(부모·자식·링크 포함)는 거절한다. 캐시는 스냅샷 검증 밖이므로 소스나 인증 폴더를 허용하지 말 것. [Codex 운영 안내](codex-runtime.md)를 따른다. `HF_CODEX_WINDOWS_SANDBOX`(`mxc`, `elevated`, `unelevated` 중 하나)는 Windows에서 Codex 샌드박스 방식을 고르며 구현·리뷰·상담 모두에 적용된다([Codex 운영 안내](codex-runtime.md)의 Windows sandbox).
+
+구현 라운드의 시간 제한은 리드가 brief의 `round_timeout_ms`(1분~2시간)로 라운드마다 정할 수 있다([위임 규약](delegation-protocol.md)). `executors.<이름>.timeout_ms`를 적어 두면 그 값이 상한으로 남아 brief가 넘지 못한다. 둘 다 없으면 40분이다.
 
 Claude/Grok만 `executors.<이름>.max_turns` 및 `max_turns_by_difficulty:{low:20,medium:40,high:80}`를 받는다(1~1000, 명시 상한 우선). 생략 시 Claude 일꾼은 40, Grok 구현 실행은 60(리뷰·상담은 40)이며 supervisor 시간·라운드 예산은 바뀌지 않는다. Codex/AGY에 이 옵션을 주면 지원하지 않는 계약으로 거절한다. 리뷰·상담(읽기 전용) 실행에는 `consult_max_turns`(1~1000)가 우선한다. 바뀐 파일을 모두 읽다가 `stop_reason: tool_use`로 끝나는 리뷰어에게 구현 상한과 따로 더 큰 상한을 줄 때 쓴다.
 

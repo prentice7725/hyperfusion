@@ -56,17 +56,27 @@ export const SAME_FAILURE='The same failure twice (the same error, timeout or ha
 // 리뷰가 라운드마다 새 지적을 내면 수렴하지 않는다(NOT_CONVERGING은 그 뒤에야 잡는다). 이 변경이 만든 결함을 첫 리뷰에서 다 내고,
 // 실제 사용이 닿지 않는 경우와 원래 있던 결함으로는 막지 않게 한다. mixdog의 리뷰어 규칙(src/agents/reviewer/AGENT.md, Apache-2.0)을 참고했다.
 export const REVIEW_SCOPE='Report only defects this change introduces, all of them in this review, most severe first. A case no real use reaches (a hypothetical input, an ordering the design rules out) is a minor finding, never a blocker or major, unless it loses data, breaks security or cannot recover. Defects that were there before this change get one minor finding in total and do not block. When context.recent_reviews shows an earlier rejection, recheck what was rejected and what the fix touched; do not reopen what an earlier review accepted, and name a blocker or major that was missed earlier as missed earlier.';
+// 경계와 계약: 두 지시문 무게(standard, lean)가 같은 문장을 쓴다.
+const LEAD_FEEDBACK='If lead_feedback is present, every item in it is a blocking order from the lead. Items with file/line point at the exact spot. Address each one; ignoring any of them fails the round.';
+const WRITE_LIMITS='Do not commit, stage, push, deploy, delegate, touch .fusion or .git, or edit outside scope.paths.';
+const ASK_LEAD='If the brief itself is wrong or insufficient, return needs_decision with the concrete question instead of guessing.';
+const STOP_PROCESSES='Stop every command and child process before returning. Returning ends your write authority.';
 const IMPLEMENT_ORDERS=[
  'You are a worker, not a planner. Execute exactly this brief until every success criterion holds, then stop.',
- 'If lead_feedback is present, every item in it is a blocking order from the lead. Items with file/line point at the exact spot. Address each one; ignoring any of them fails the round.',
- 'Do not commit, stage, push, deploy, delegate, touch .fusion or .git, or edit outside scope.paths.',
+ LEAD_FEEDBACK,
+ WRITE_LIMITS,
  RUN_TESTS,
  SAME_FAILURE,
  WORKER_BOUNDARIES,
- 'If the brief itself is wrong or insufficient, return needs_decision with the concrete question instead of guessing.',
- 'Stop every command and child process before returning. Returning ends your write authority.',
+ ASK_LEAD,
+ STOP_PROCESSES,
  PRIOR
 ];
+// 가벼운 지시문(설정 worker_brief:"lean"). 경계와 계약은 위와 같은 문장을 그대로 쓰고, 일하는 방법을 정한 문장
+// (어떤 테스트를 돌릴지, 같은 실패에서 멈출지, 경계값 목록)은 뺀다. 결과 형식(result_rules)과 수용 안내(ACCEPTANCE)는 그대로다.
+export const LEAN_GOAL='This brief is the whole task: it is done when every success criterion holds. How you get there is yours to decide.';
+export const LEAN_JUDGING='After you return, the lead checks the diff of the tree against your report.';
+const LEAN_ORDERS=[LEAN_GOAL,LEAD_FEEDBACK,WRITE_LIMITS,LEAN_JUDGING,ASK_LEAD,STOP_PROCESSES,PRIOR];
 const CONSULT_RULES=[
  'Your FINAL message must be only the filled result_template as one JSON object. No prose around it.',
  'Keep task_id, consult_id and member unchanged. findings use repository-relative file paths; line is 1-based, or 0 when not tied to a line.',
@@ -115,12 +125,14 @@ export function prompt(brief,lease) {
    result_rules:CONSULT_RULES,instructions:[...commonOrders,...CONSULT_ORDERS[c.mode],...readOnlyOrders(lease.owner),PRIOR]});
  }
  // 코딩 정책은 구현 라운드에만 붙인다. 브리프의 범위·성공 기준·결과 형식이 정책보다 우선한다.
- const {coding_policy:policyId,lead_model:__,...plain}=brief,policy=policyId?codingPolicy(policyId):null;
+ // brief_style도 작업 설정에서만 오고(fusion-state의 begin), 지시문의 brief에는 싣지 않는다.
+ const {coding_policy:policyId,lead_model:__,brief_style:style,...plain}=brief,policy=policyId?codingPolicy(policyId):null,lean=style==='lean';
  const policyOrders=policy?[`Coding policy "${policy.id}" applies to how you write code. The brief scope, success criteria, lead_feedback and result rules take precedence over it. Put anything you deliberately skipped or did not check, and any risk, in risks; never as prose.`,policy.text]:[];
  return JSON.stringify({protocol:PROTOCOL,package_version:VERSION,...communication,lead,worker:lease.owner,brief:plain,
  ...(policy?{coding_policy:{id:policy.id,sha256:policy.sha256,source:policy.source}}:{}),
+ ...(lean?{brief_style:'lean'}:{}),
  result_template:{task_id:brief.task_id,round:brief.round,status:'complete',summary:'Describe actual outcome',files_read:[],files_changed:[],commands_run:[],tests:[],unresolved:[],risks:[],needs_lead_decision:false,recommended_next_action:'review'},
- result_rules:IMPLEMENT_RULES,instructions:[...commonOrders,...IMPLEMENT_ORDERS,...(brief.acceptance_commands?[ACCEPTANCE]:[]),...policyOrders]});
+ result_rules:IMPLEMENT_RULES,instructions:[...commonOrders,...(lean?LEAN_ORDERS:IMPLEMENT_ORDERS),...(brief.acceptance_commands?[ACCEPTANCE]:[]),...policyOrders]});
 }
 
 export function bashRules(brief) {

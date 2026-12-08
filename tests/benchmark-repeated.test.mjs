@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {CASES,compareRepeated} from '../scripts/benchmark.mjs';
+import {EXACT_LIMIT,pairedDifference,seededRandom} from '../scripts/benchmark-stats.mjs';
 
 const rows=(arm,tokens)=>Array.from({length:3},(_,n)=>CASES.map(c=>({case_id:c.case_id,success:true,initial_tree:'tree-'+c.case_id,fixture_id:'fixture-'+c.case_id,
  lead_usage:{lead_tokens:tokens,scope:'benchmark-window',by_model:{'claude-opus-5-5':{components:{input_tokens:tokens,output_tokens:0,cache_read_input_tokens:0,cache_creation_input_tokens:0}}}},
@@ -49,4 +50,55 @@ test('duplicates, unknown cases, wrong arms and invalid repetition counts are re
  const unknown=structuredClone(a);unknown[0].case_id='unknown';assert.throws(()=>compareRepeated(unknown,b),/Unknown/);
  assert.throws(()=>compareRepeated(b,a),/arm/);
  for(const repetitions of [0,1.5,11,NaN])assert.throws(()=>compareRepeated(a,b,null,{repetitions}),/repetitions/);
+});
+
+test('the repeated comparison pairs the arms case by case and reports a difference with its p value and interval',()=>{
+ const a=rows('current',100),b=rows('candidate',50);
+ // 한 과제의 후보 실행 하나가 실패하고, 다른 과제 하나는 토큰이 늘었다.
+ b[0].success=false;
+ for(const r of b.filter(r=>r.case_id===CASES[1].case_id))r.lead_usage.by_model['claude-opus-5-5'].components.input_tokens=130;
+ const {statistics}=compareRepeated(a,b);
+ assert.equal(statistics.success.cases,10);
+ // 과제 하나만 1/3 낮다: 차이는 -1/30이고, 부호 조합 1024개 중 그만큼 큰 것은 전부다(다른 과제의 차이가 0이라 부호가 결과를 바꾸지 않는다).
+ assert.equal(statistics.success.difference,-0.033333);
+ assert.equal(statistics.success.p_value,1);
+ // 아홉 과제는 -50, 한 과제는 +30: 평균 -42.
+ assert.deepEqual([statistics.lead_weighted.current_mean,statistics.lead_weighted.candidate_mean,statistics.lead_weighted.difference],[100,58,-42]);
+ assert.equal(statistics.lead_weighted.method,'sign_flip_exact');
+ assert.ok(statistics.lead_weighted.p_value<0.05,String(statistics.lead_weighted.p_value));
+ assert.ok(statistics.lead_weighted.ci95[0]<=-42&&statistics.lead_weighted.ci95[1]>=-42&&statistics.lead_weighted.ci95[1]<0);
+ // 과제 10개: 2/2^10.
+ assert.equal(statistics.lead_weighted.smallest_attainable_p,0.001953);
+ assert.equal(statistics.wall_ms.difference,0);assert.equal(statistics.wall_ms.p_value,1);
+ assert.equal(compareRepeated(a,b).rollout,'not_authorized');
+});
+
+test('statistics drop a case with an unmeasured value and stay silent when the comparison is incomplete',()=>{
+ const a=rows('current',100),b=rows('candidate',50);
+ delete b[0].wall_ms;
+ const measured=compareRepeated(a,b).statistics;
+ assert.deepEqual([measured.wall_ms.cases,measured.wall_ms.dropped],[9,1]);
+ assert.deepEqual([measured.provider_cost_usd.cases,measured.provider_cost_usd.dropped],[10,0]);
+ const broken=structuredClone(b);broken[0].comparison.order=1;
+ assert.equal(compareRepeated(a,broken).statistics,null);
+});
+
+test('paired differences are reproducible, exact for few cases and sampled for many',()=>{
+ const r1=seededRandom(3),r2=seededRandom(3);
+ assert.deepEqual([r1(),r1()],[r2(),r2()]);
+ const unit=(id,current,candidate)=>({id,current,candidate});
+ // 세 과제가 모두 +1: |평균|>=1인 부호 조합은 8개 중 2개다.
+ const three=pairedDifference([unit('a',[0],[1]),unit('b',[0],[1]),unit('c',[0],[1])]);
+ assert.deepEqual([three.difference,three.p_value,three.smallest_attainable_p,three.method],[1,0.25,0.25,'sign_flip_exact']);
+ assert.deepEqual(three.ci95,[1,1]);
+ // 반복은 과제 안에서 평균한다: (3-1)=2, (1-1)=0.
+ assert.equal(pairedDifference([unit('a',[0,2],[2,4]),unit('b',[1,1],[0,2])]).difference,1);
+ const one=pairedDifference([unit('a',[1],[2])]);
+ assert.deepEqual([one.cases,one.difference,one.p_value,one.ci95],[1,1,null,null]);
+ const none=pairedDifference([unit('a',[null],[2]),unit('b',[1],[])]);
+ assert.deepEqual([none.cases,none.dropped,none.difference],[0,2,null]);
+ const many=pairedDifference(Array.from({length:EXACT_LIMIT+4},(_,i)=>unit('c'+i,[0],[1+i%3])),{iterations:500});
+ assert.equal(many.method,'sign_flip_monte_carlo');
+ assert.ok(many.p_value>0&&many.p_value<0.02&&many.ci95[0]>0);
+ assert.deepEqual(pairedDifference([unit('a',[0],[1]),unit('b',[2],[5])]),pairedDifference([unit('a',[0],[1]),unit('b',[2],[5])]));
 });

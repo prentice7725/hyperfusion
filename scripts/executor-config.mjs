@@ -7,6 +7,7 @@ import {MEMBERS} from './member-registry.mjs';
 import {validateVendors,assertVendor,vendorAllowed} from './vendor-policy.mjs';
 import {modelEffort,supportedAgyEfforts,selectAgyModel} from './adapters/agy-model.mjs';
 import {validCodingPolicy} from './coding-policy.mjs';
+import {validWorkerBrief} from './worker-brief.mjs';
 import {grantOnlyMembers,reservedMembers,excludedMembers} from './team-roles.mjs';
 import {MEMBER_PROFILES} from './model-registry.mjs';
 import {loadTeam,applyTeam,teamFilePath} from './team-file.mjs';
@@ -135,6 +136,7 @@ export function config(root,{teamFile=teamFilePath()}={}) {
   efforts:new Set(Object.keys(own.executors??{}).filter(n=>own.executors[n]?.reasoning_effort!==undefined))};
  if(v.allowed_vendors!==undefined)validateVendors(v.allowed_vendors);
  validCodingPolicy(v.coding_policy);
+ validWorkerBrief(v.worker_brief);
  // Validate operator policy even if no particular executor is selected yet.
  vendorAllowed(v,'sol');
  const userRules=v.routing?.rules!==undefined;

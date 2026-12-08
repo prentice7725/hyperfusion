@@ -44,6 +44,26 @@ lost evidence, total-provider cost, scope violations and p95 wall time before
 considering the plan's provisional targets. A small sample's p95 is unstable;
 these repetitions are not statistical proof or live-model evidence by themselves.
 
+`statistics` pairs the arms case by case (`scripts/benchmark-stats.mjs`), for
+`success`, `lead_weighted`, `provider_cost_usd` and `wall_ms`. The unit is the
+case: repetitions are averaged inside a case, and the sample is the per-case
+`difference` (candidate minus current). Cases differ in difficulty, so a rate
+pooled over trials moves with the case mix.
+
+- `p_value` is a two-sided sign-flip permutation test. Up to 16 cases it counts
+  every sign pattern; above that it samples 5,000.
+- `ci95` is a two-level bootstrap: cases are resampled, then repetitions inside
+  each case.
+- `smallest_attainable_p` is the lowest p that number of cases can produce
+  (2/2^n). With 10 cases it is about 0.002; repetitions do not lower it.
+- A case with an unmeasured value is left out and counted in `dropped`, never
+  filled in. One case gives a difference with no p value or interval.
+- `statistics` is `null` while the comparison has gaps, like the reductions.
+- The four metrics are tested without a multiple-comparison correction. One
+  small p among them is weak evidence, and no p value authorizes rollout.
+
+The seed is fixed, so the same records give the same numbers.
+
 This tool records actual paired trials; it does not run agents or claim savings.
 The ten canonical fixtures include seven JS/docs cases, two Java cases, and one
 Java/Spring MVC case. Java requires JDK 17+, and Spring additionally requires
