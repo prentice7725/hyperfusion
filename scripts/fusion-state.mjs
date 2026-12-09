@@ -23,6 +23,7 @@ import {SCHEMA_VERSION,ARCHITECTURE,VERSION} from './versions.mjs';
 import {assertAction,TERMINAL_PHASES,nextAction} from './state-policy.mjs';
 import {report} from './report.mjs';
 import {compactView} from './lead-view.mjs';
+import {gatePacket,NOT_CONVERGING_RULE} from './gate-packet.mjs';
 import {isPreserve,checkPreserve,protectedChanges,acceptanceTestsContext} from './preserve.mjs';
 import {staticFeedback,staticCriteria,staticBaselineError,passingStaticRecord,STATIC_TIMEOUT_MS} from './static-gate.mjs';
 import {modifiedAcceptanceTests} from './acceptance-integrity.mjs';
@@ -1045,7 +1046,7 @@ function applyDelegatedReview(c,open,member,result) {
     s.pending_review={...delegated,not_converging:stuck};
     writeShadow(c,'not_converging',delegated);
     return {status:'pending',reason:'not_converging',criteria:stuck.criteria,history:stuck.history,
-      decision_rule:'Judge each finding against the success criteria as written. If every item the brief names is met and the findings are further cases it does not name, pass and list them in follow_ups. Send it back only for a named item that is still unmet or a regression, and list those in unmet_stated_items. A finding is not a new case just because its trigger (a platform, a git setting, an encoding) goes unmentioned: if the words of the criterion cover the input (every file, any deletion, each round) and the finding shows ordinary input handled wrong, that named item is unmet. A finding raised in an earlier round too is usually a named item.',
+      decision_rule:NOT_CONVERGING_RULE,
       next_action:`delegated reviews already rejected ${stuck.criteria.join(', ')} in ${stuck.rounds} earlier rounds and are not converging: read the findings and the diff yourself and apply decision_rule. Pass with follow_ups when only cases the brief does not name remain; send it back (review {"adopt":true} or your own verdict) only with unmet_stated_items naming the brief's unmet items`};
   }
   if(!s.configuration.review.auto_apply){
@@ -2515,7 +2516,7 @@ async function reconcileUnlocked(root,input={}) {
 export function run(root,action,input={}) {
  root=repo(root);
  const file=controlPath(root,'workflow-parent.json');
- if(!fs.existsSync(file)||['status','report','next','findings','revision-packet','evidence','evidence-search','round-diff','diagnose','resume'].includes(action)||action==='reconcile'&&input.apply!==true)return runUnlocked(root,action,input);
+ if(!fs.existsSync(file)||['status','report','next','findings','revision-packet','evidence','evidence-search','gate-packet','round-diff','diagnose','resume'].includes(action)||action==='reconcile'&&input.apply!==true)return runUnlocked(root,action,input);
  const binding=read(file),parent=repo(binding.source_root);
  if(parent===root)throw Error('WORKFLOW: invalid parent binding');
  const unlock=acquireLock(controlPath(parent,'locks/control.lock'));
@@ -2538,6 +2539,11 @@ function runUnlocked(root,action,input={}) {
     const c=inspectionControl(root);
     if(action==='evidence')return evidencePacket(c.s,c.taskdir());
     return evidenceSearch(c.s,c.taskdir(),input.query,{limit:input.limit??8,byteBudget:input.byte_budget??12000,round:input.round??null});
+  }
+  // autopilot이 리드 게이트에서 멈출 때 붙이는 묶음과 같다. 직접 begin·review를 이어 간 리드도 같은 보기로 판정한다.
+  if(action==='gate-packet'){
+    const c=inspectionControl(root);
+    return gatePacket(c.root,c.s,c.taskdir());
   }
   if(action==='round-diff'){
     const c=inspectionControl(root);
@@ -2713,6 +2719,8 @@ async function cli() {
     // Search budgets include the complete serialized response, so avoid pretty
     // printing or a trailing newline that would exceed its measured byte count.
     if(action==='evidence-search')process.stdout.write(JSON.stringify(out));
+    // autopilot은 멈출 때 게이트 묶음을 싣는다. 리드가 tail -40처럼 끝만 읽어도 잘리지 않게 한 줄로 낸다.
+    else if(action==='autopilot')console.log(JSON.stringify(full?out:compactView(action,out)));
     else console.log(JSON.stringify(full?out:compactView(action,out),null,2));
     }
   } catch(e){

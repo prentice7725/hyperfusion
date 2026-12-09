@@ -15,7 +15,7 @@ const forbidden=file=>file.split('/').some(p=>/^\.env(?:\.|$)/i.test(p)||/^(?:se
 
 // Read only bounded, scoped, ordinary source files matching a controller snapshot.
 // Never follow a symlink, read secrets, or read a live writer's tree on inspection.
-function sourceLines(root,post,file,scope) {
+export function sourceLines(root,post,file,scope) {
  if(!safePath(file)||forbidden(file)||!inScope(file,scope)||post?.files?.[file]?.kind!=='file')return null;
  try{
   let current=root;
