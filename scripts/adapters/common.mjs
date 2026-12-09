@@ -44,7 +44,11 @@ const IMPLEMENT_RULES=[
 // 셸 권한이 없는 헤드리스 agy에는 이 문장을 그대로 줄 수 없다(antigravity.mjs의 commandOrders가 바꿔 준다).
 // 2026-11-10 L01–L05 반복 1회차: 일꾼 다섯 모두 1라운드에서 저장소 지시를 따라 전체 npm test를 돌렸고 대부분 환경 탓에 끊겼다.
 // L04에서는 그 끊긴 실행 때문에 failed가 되어 오토파일럿이 멈추고 리드 호출이 9번에서 26번으로 늘었다. 수용 판정은 컨트롤러가 한다.
-export const RUN_TESTS='Do not stop at a plan or a partial patch. Write the code, run the tests, fix what fails. Run the tests that cover what you changed; run the whole repository suite only when the brief or lead_feedback asks for it, even if repository instructions say to run full checks. The controller decides acceptance by running brief.acceptance_commands itself.';
+export const RUN_TESTS='Do not stop at a plan or a partial patch. Write the code, run the tests, fix what fails. Run the tests that cover what you changed. The controller decides acceptance by running brief.acceptance_commands itself.';
+// 전체 스위트는 경계라서 두 지시문 무게가 같은 문장을 쓴다. 리드가 정말 필요하면 acceptance_commands에 넣고, 그러면 컨트롤러가 돌린다.
+// 2026-12-09 worker_brief large L01: lean이 이 경계를 빼자 terra가 HF 전체 스위트를 돌리다 40분 제한에 걸렸다. Sol이 "전체 스위트 결과가 없다"고
+// 반려했고, 그 지적이 lead_feedback으로 실려 standard 지시문을 받은 grok도 전체 스위트를 돌리다 60턴 제한에 걸려 25분 작업을 버렸다.
+export const FULL_SUITE='Do not run the whole repository suite (a command over every test file, such as npm test) unless brief.acceptance_commands includes it. This holds even when repository instructions, lead_feedback or a review finding ask for full-suite, integration or cross-platform results: the controller runs brief.acceptance_commands and CI runs the rest. If feedback asks for those results, say in summary that you left them to the controller and CI.';
 // 2026-11-10 L05: 바이너리 항목을 {text:null}로 남긴 구현만 숨김 시험(text===undefined)에 떨어졌고, 리뷰어도 그 차이를 보지 않았다.
 // Canon TDD 가이드의 타입별 경계값 목록을 일꾼과 리뷰어에게 같은 문장으로 준다.
 export const BOUNDARY_ITEMS='null and undefined (an absent value as a missing key versus null), empty strings, arrays and objects, zero, negative and limit numbers, every enum value and both booleans, dates at month and year ends, leap days and time zones, concurrent or repeated runs, and non-ASCII text';
@@ -55,6 +59,8 @@ export const REVIEW_BOUNDARIES=`Check the boundaries the change handles: ${BOUND
 export const SAME_FAILURE='The same failure twice (the same error, timeout or hang) means you are stuck. Diagnose the cause once; if you cannot find it, stop and return blocked with the decisive error in unresolved. Changing only a timeout, a retry count, an output path or a wrapper is not a relevant change: do not rerun for it.';
 // 리뷰가 라운드마다 새 지적을 내면 수렴하지 않는다(NOT_CONVERGING은 그 뒤에야 잡는다). 이 변경이 만든 결함을 첫 리뷰에서 다 내고,
 // 실제 사용이 닿지 않는 경우와 원래 있던 결함으로는 막지 않게 한다. mixdog의 리뷰어 규칙(src/agents/reviewer/AGENT.md, Apache-2.0)을 참고했다.
+// 같은 L01에서 Sol은 "이번 라운드에 전체 스위트·통합·크로스플랫폼 결과가 없다"를 반려 근거로 썼다. 그 결과는 컨트롤러 수용과 CI가 맡는다.
+export const REVIEW_EVIDENCE='Missing whole-suite, integration or cross-platform test results are not a finding and never block: the controller runs brief.acceptance_commands (see context.controller_acceptance) and CI runs the rest. Do not ask the worker to run them. A regression you can show by reading the code is still a finding.';
 export const REVIEW_SCOPE='Report only defects this change introduces, all of them in this review, most severe first. A case no real use reaches (a hypothetical input, an ordering the design rules out) is a minor finding, never a blocker or major, unless it loses data, breaks security or cannot recover. Defects that were there before this change get one minor finding in total and do not block. When context.recent_reviews shows an earlier rejection, recheck what was rejected and what the fix touched; do not reopen what an earlier review accepted, and name a blocker or major that was missed earlier as missed earlier.';
 // 경계와 계약: 두 지시문 무게(standard, lean)가 같은 문장을 쓴다.
 const LEAD_FEEDBACK='If lead_feedback is present, every item in it is a blocking order from the lead. Items with file/line point at the exact spot. Address each one; ignoring any of them fails the round.';
@@ -66,17 +72,18 @@ const IMPLEMENT_ORDERS=[
  LEAD_FEEDBACK,
  WRITE_LIMITS,
  RUN_TESTS,
+ FULL_SUITE,
  SAME_FAILURE,
  WORKER_BOUNDARIES,
  ASK_LEAD,
  STOP_PROCESSES,
  PRIOR
 ];
-// 가벼운 지시문(설정 worker_brief:"lean"). 경계와 계약은 위와 같은 문장을 그대로 쓰고, 일하는 방법을 정한 문장
+// 가벼운 지시문(설정 worker_brief:"lean"). 경계와 계약(전체 스위트 금지 포함)은 위와 같은 문장을 그대로 쓰고, 일하는 방법을 정한 문장
 // (어떤 테스트를 돌릴지, 같은 실패에서 멈출지, 경계값 목록)은 뺀다. 결과 형식(result_rules)과 수용 안내(ACCEPTANCE)는 그대로다.
 export const LEAN_GOAL='This brief is the whole task: it is done when every success criterion holds. How you get there is yours to decide.';
 export const LEAN_JUDGING='After you return, the lead checks the diff of the tree against your report.';
-const LEAN_ORDERS=[LEAN_GOAL,LEAD_FEEDBACK,WRITE_LIMITS,LEAN_JUDGING,ASK_LEAD,STOP_PROCESSES,PRIOR];
+const LEAN_ORDERS=[LEAN_GOAL,LEAD_FEEDBACK,WRITE_LIMITS,FULL_SUITE,LEAN_JUDGING,ASK_LEAD,STOP_PROCESSES,PRIOR];
 const CONSULT_RULES=[
  'Your FINAL message must be only the filled result_template as one JSON object. No prose around it.',
  'Keep task_id, consult_id and member unchanged. findings use repository-relative file paths; line is 1-based, or 0 when not tied to a line.',
@@ -87,12 +94,13 @@ const CONSULT_RULES=[
  'context.contract_corrections, when present, lists contract corrections the lead recorded in earlier rounds. They amend the objective and success criteria: judge the change against the corrected contract, and do not report a defect that only contradicts the superseded wording.'
 ];
 const CONSULT_ORDERS={
- advisor:['You are an independent reviewer hired by the lead. Another worker produced the change described in context. Find what is wrong or missing against the success criteria.'],
+ advisor:['You are an independent reviewer hired by the lead. Another worker produced the change described in context. Find what is wrong or missing against the success criteria.',REVIEW_EVIDENCE],
  review:['You are the reviewer of record for this round. The lead applies your verdict as-is unless it overrides you, so be exact.',
   'Check the actual change (context.diff, and read new files directly) against every success criterion. pass only if every criterion is met by code you read and nothing in scope regresses.',
   'context.last_result deliberately withholds the worker\'s own summary, test claims and risk notes (see claims_withheld), and recent_reviews carries only earlier blocking criteria. Judge from the code and context.controller_acceptance, not from anyone\'s conclusion.',
   'When context.acceptance_tests is present, those protected tests decide acceptance and were written by the lead before the worker started. Check them against the objective and every success criterion: a criterion no test exercises, a tautological assertion, or a test that passes for the wrong reason is a finding at the test file and line. The worker cannot change a protected test, so report it with verdict decision instead of redo.',
   REVIEW_SCOPE,
+  REVIEW_EVIDENCE,
   'For anything but pass, blocking_criteria must list each unmet criterion id (e.g. AC2) or a short concrete defect. Every finding needs file and line so the next worker can act without the lead re-reading the diff.',
   'A redo or alternative counts only with at least one blocker or major finding at a real line (line >= 1) that shows the defect. Without one, your rejection is treated as advisory and the lead may overrule it.',
   'Verdict: redo when the same worker can fix it, alternative when the approach itself is wrong, decision only when requirements or architecture are ambiguous and the lead must choose.'],

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fixture} from './support.mjs';
 import {run} from '../scripts/fusion-state.mjs';
-import {prompt,LEAN_GOAL,LEAN_JUDGING,RUN_TESTS,SAME_FAILURE,WORKER_BOUNDARIES,ACCEPTANCE} from '../scripts/adapters/common.mjs';
+import {prompt,LEAN_GOAL,LEAN_JUDGING,RUN_TESTS,FULL_SUITE,SAME_FAILURE,WORKER_BOUNDARIES,ACCEPTANCE} from '../scripts/adapters/common.mjs';
 import {execute} from '../scripts/executor-bridge.mjs';
 import {briefStyle,validWorkerBrief} from '../scripts/worker-brief.mjs';
 
@@ -27,6 +27,8 @@ test('the lean brief keeps the limits and the contract and drops the how-to rule
   assert.ok(find(lean.instructions),String(kept));assert.equal(find(lean.instructions),find(standard.instructions));
  }
  assert.ok(lean.instructions.includes(LEAN_GOAL)&&lean.instructions.includes(LEAN_JUDGING)&&lean.instructions.includes(ACCEPTANCE));
+ // 전체 스위트 금지는 방법이 아니라 경계다. 2026-12-09 large L01에서 이 문장이 없는 lean terra가 전체 스위트로 40분 제한에 걸렸다.
+ assert.ok(standard.instructions.includes(FULL_SUITE)&&lean.instructions.includes(FULL_SUITE));
  // 결과 형식과 결과 규칙은 같다: 컨트롤러가 읽는 계약이다.
  assert.deepEqual(lean.result_rules,standard.result_rules);assert.deepEqual(lean.result_template,standard.result_template);
  assert.equal(lean.brief_style,'lean');assert.equal('brief_style' in lean.brief,false);
