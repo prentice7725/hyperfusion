@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {extractResult,resultSchema,consultSchema,prompt,ACCEPTANCE,RUN_TESTS,WORKER_BOUNDARIES,REVIEW_BOUNDARIES,SAME_FAILURE,REVIEW_SCOPE} from '../scripts/adapters/common.mjs';
+import {extractResult,resultSchema,consultSchema,prompt,ACCEPTANCE,RUN_TESTS,FULL_SUITE,WORKER_BOUNDARIES,REVIEW_BOUNDARIES,SAME_FAILURE,REVIEW_SCOPE,REVIEW_EVIDENCE} from '../scripts/adapters/common.mjs';
 import {commandOrders as claudeOrders} from '../scripts/adapters/claude.mjs';
 import {strictSchema} from '../scripts/adapters/codex.mjs';
 import {commandOrders,currentResult,dispatch as agyDispatch} from '../scripts/adapters/antigravity.mjs';
@@ -176,11 +176,23 @@ test('Antigravity with an allow-list does not both allow and forbid the acceptan
  assert.match(shell,/"npm test", "git diff", and never the commands in brief\.acceptance_commands/);
 });
 // 2026-11-10 L04 반복 1회차: Terra가 저장소 지시대로 전체 npm test를 돌리다 끊겨 failed를 보고했고 오토파일럿이 멈췄다.
-test('workers run focused tests and leave the whole suite to the brief',()=>{
+// 2026-12-09 large L01: Sol의 "전체 스위트 결과가 없다"는 지적이 lead_feedback으로 실려 grok이 전체 스위트를 돌리다 60턴 제한에 걸렸다.
+test('workers run focused tests and run the whole suite only when acceptance_commands holds it',()=>{
  assert.match(RUN_TESTS,/Run the tests that cover what you changed/);
- assert.match(RUN_TESTS,/whole repository suite only when the brief or lead_feedback asks for it/);
- assert.match(RUN_TESTS,/even if repository instructions say to run full checks/);
- assert.ok(JSON.parse(prompt(agyBrief({}),{owner:'terra'})).instructions.includes(RUN_TESTS));
+ assert.doesNotMatch(RUN_TESTS,/whole repository suite/);
+ assert.match(FULL_SUITE,/Do not run the whole repository suite .*unless brief.acceptance_commands includes it/);
+ assert.match(FULL_SUITE,/even when repository instructions, lead_feedback or a review finding ask for full-suite, integration or cross-platform results/);
+ const orders=JSON.parse(prompt(agyBrief({}),{owner:'terra'})).instructions;
+ assert.equal(orders.indexOf(FULL_SUITE),orders.indexOf(RUN_TESTS)+1,'the boundary follows the order to run tests');
+});
+test('reviewers do not reject for missing full-suite results; workers are not told this',()=>{
+ assert.match(REVIEW_EVIDENCE,/not a finding and never block/);
+ assert.match(REVIEW_EVIDENCE,/Do not ask the worker to run them/);
+ assert.match(REVIEW_EVIDENCE,/A regression you can show by reading the code is still a finding/);
+ const consult=mode=>JSON.parse(prompt({task_id:'t',consult:{id:'c1',member:'m1',mode}},{owner:'sol'})).instructions;
+ for(const mode of ['review','advisor'])assert.ok(consult(mode).includes(REVIEW_EVIDENCE),mode);
+ assert.ok(!consult('committee').includes(REVIEW_EVIDENCE));
+ assert.ok(!JSON.parse(prompt(agyBrief({}),{owner:'grok'})).instructions.includes(REVIEW_EVIDENCE));
 });
 test('other workers keep the original run-the-tests order',()=>{
  const text=JSON.parse(prompt(agyBrief({}),{owner:'grok'})).instructions.join('\n');
@@ -189,17 +201,17 @@ test('other workers keep the original run-the-tests order',()=>{
 
 // 실측에서 Haiku가 수용 명령에 파이프를 붙였다가 거부돼, 맞게 고친 라운드가 결과 없이 끝났다.
 test('Claude workers are told which Bash commands they may run and that a refused call fails the round',()=>{
- const text=JSON.stringify({instructions:['existing order',RUN_TESTS,ACCEPTANCE]});
+ const text=JSON.stringify({instructions:['existing order',RUN_TESTS,FULL_SUITE,ACCEPTANCE]});
  const edit={allowed_actions:['read','edit','test'],acceptance_commands:['node --test tests/check.test.mjs']};
  const ruled=JSON.parse(claudeOrders(text,['Bash(node --test*)','Bash(git diff*)'],edit)).instructions;
  const order=ruled.at(-1);
  assert.match(order,/"node --test\*", "git diff\*"/);
  assert.match(order,/no pipes, redirects, 2>&1, ;, &&/);
  assert.match(order,/Any refused tool call fails the whole round/);
- assert.ok(ruled.includes(RUN_TESTS)&&ruled.includes(ACCEPTANCE),'allowed commands may still be run');
+ assert.ok(ruled.includes(RUN_TESTS)&&ruled.includes(FULL_SUITE)&&ruled.includes(ACCEPTANCE),'allowed commands may still be run');
  // 규칙이 없으면 셸을 쓰지 말라고 하고, "직접 돌려 보라"는 문장을 바꾼다.
  const bare=JSON.parse(claudeOrders(text,[],edit)).instructions;
- assert.ok(!bare.includes(RUN_TESTS)&&!bare.includes(ACCEPTANCE));
+ assert.ok(!bare.includes(RUN_TESTS)&&!bare.includes(FULL_SUITE)&&!bare.includes(ACCEPTANCE),'without a shell the full-suite boundary has nothing to limit');
  assert.ok(bare.some(x=>/You have no shell in this round: never call Bash/.test(x)));
  assert.ok(!bare.some(x=>/Run them yourself/.test(x)));
  // 상담과 읽기 전용 라운드는 그대로다.
