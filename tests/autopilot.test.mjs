@@ -167,6 +167,8 @@ test('fusion-state.mjs autopilot runs from the command line instead of exiting o
  assert.equal(r.status,0,r.stderr);
  assert.doesNotMatch(r.stderr,/unsettled top-level await/);
  const out=JSON.parse(r.stdout);
+ // One line, so a lead that reads the output with tail -40 still gets the whole gate packet.
+ assert.equal(r.stdout.trim().split(/\r?\n/).length,1);
  assert.equal(out.phase,'VERIFY',r.stdout);
  assert.equal(f.state().phase,'VERIFY');
 });

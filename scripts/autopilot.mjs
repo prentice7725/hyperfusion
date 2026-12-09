@@ -11,11 +11,15 @@ import {readInput,printError,errorRecord} from './cli.mjs';
 import {SCHEMA_VERSION} from './versions.mjs';
 import {refreshAutomationMetrics} from './metrics.mjs';
 import {environmentBlocked} from './contracts.mjs';
+import {gatePacket} from './gate-packet.mjs';
 
 // 정지 확인이 실패하면 이유와 남은 프로세스를 메시지에 남긴다(리드와 CI 로그에서 바로 보이게).
 const proofText=q=>q?`${q.reason}${q.remaining?.length?`; remaining ${JSON.stringify(q.remaining.slice(0,5))}`:''}${q.checks?`; checks ${q.checks}`:''}`:'missing evidence';
 const STOPS=new Set(['VERIFY','LEAD_DECISION_REQUIRED','DECISION_REQUIRED','BLOCKED','TAKEOVER_REQUIRED','RECOVERY_REQUIRED','CLOSE','ARCHIVED']);
 const failure=(code,message)=>Object.assign(Error(message),{code});
+// 리드가 읽고 판정해야 하는 정지. 여기서 멈추면 판정에 필요한 지적·코드 줄·일꾼 보고·수용 결과를 한 묶음(gate)으로 싣는다.
+// 2026-12-09 large L01: 묶음이 없어 리드가 정지마다 6~14턴을 작업 폴더 탐색과 JSON·소스 읽기에 썼다(리드 토큰의 87~93%).
+const GATE_STOPS=new Set(['AUTOPILOT_PENDING_REVIEW','AUTOPILOT_WORKER_INCOMPLETE','AUTOPILOT_ACCEPTANCE_UNVERIFIED','LEAD_DECISION_REQUIRED','DECISION_REQUIRED','TAKEOVER_REQUIRED','BLOCKED']);
 
 // Uses the same controller actions as the lead. No decision, scope expansion or final verification. Recovery only through
 // auto-recover: with discretion for a transient failure, or for a usage limit, which moves the round to another worker.
@@ -61,12 +65,16 @@ export async function autopilot(root,{max_steps=64,signal,recheck={}}={}) {
    try{journal.gate_diagnostic=run(root,'diagnose');}catch(e){journal.gate_diagnostic={eligible:false,reason_codes:['DIAGNOSTIC_ERROR'],error:errorRecord(e)};}
   }
   atomic(file,journal);
+  let gate=null;
+  if(GATE_STOPS.has(reason)&&s.task_id===task){
+   try{gate=gatePacket(root,s,controlPath(root,'tasks',task),{reason});}catch(e){gate={unavailable:true,error:errorRecord(e)};}
+  }
   try{if(s.task_id===task)refreshAutomationMetrics(root,s);}catch(e){journal.metrics_error=errorRecord(e);atomic(file,journal);}
   // 복구 단계로 멈췄다면 왜 멈췄는지(프로세스 정지 미확인 등)를 함께 돌려준다. 호출한 쪽과 CI 로그에서 바로 보인다.
   return {status:'NEEDS_LEAD',task_id:task,phase:s.phase,owner:s.owner,round:s.iteration,reason,steps,
    ...(s.phase==='RECOVERY_REQUIRED'&&s.last_errors?.length?{last_errors:s.last_errors.slice(0,3).map(e=>String(e).slice(0,600))}:{}),
    next_action:error?'Inspect the journal and status; manually settle or recover before retrying.':run(root,'status',{summary:true}).next_action,journal_file:file,...(error?{error:journal.error}:{}),
-   ...(journal.gate_diagnostic?{diagnostic:journal.gate_diagnostic}:{})};
+   ...(journal.gate_diagnostic?{diagnostic:journal.gate_diagnostic}:{}),...(gate?{gate}:{})};
  };
  try {
   const initial=state();task=initial.task_id;
@@ -166,6 +174,6 @@ export async function autopilot(root,{max_steps=64,signal,recheck={}}={}) {
 }
 
 if(isMain(import.meta.url)){
- try{const [root,file]=process.argv.slice(2);console.log(JSON.stringify(await autopilot(root,readInput(file)),null,2));}
+ try{const [root,file]=process.argv.slice(2);console.log(JSON.stringify(await autopilot(root,readInput(file))));}
  catch(e){printError(e);}
 }

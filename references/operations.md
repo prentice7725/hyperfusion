@@ -135,6 +135,21 @@ node scripts/fusion-state.mjs round-diff REPO
 - 1라운드, 기준 기록이 없는 작업(이전 버전에서 시작), 기록과 라운드 스냅샷이 맞지 않는 경우는 `available:false`와 사유(`FIRST_ROUND`, `ROUND_BASE_NOT_RECORDED`, `ROUND_BASE_MISMATCH`)만 낸다.
 - 결과는 `authoritative:false`다. 승인·CLOSE는 여전히 누적 diff(`git diff HEAD`)와 모든 성공 기준을 대상으로 하며, 이 보기는 어디를 다시 읽을지 고르는 데만 쓴다. 파일 쓰기·모델 호출·상태 변경은 하지 않는다.
 
+## 리드 게이트 묶음
+
+오토파일럿이 리드가 읽고 정해야 하는 자리에서 멈추면, 판정에 필요한 것을 한 묶음으로 결과의 `gate`에 싣는다. 해당 정지는 `AUTOPILOT_PENDING_REVIEW`, `AUTOPILOT_WORKER_INCOMPLETE`, `AUTOPILOT_ACCEPTANCE_UNVERIFIED`, `LEAD_DECISION_REQUIRED`, `DECISION_REQUIRED`, `TAKEOVER_REQUIRED`, `BLOCKED`다. `VERIFY`와 `CLOSE`에는 싣지 않는다. 오토파일럿 없이 진행한 작업에서는 같은 보기를 직접 부른다.
+
+```sh
+node scripts/fusion-state.mjs gate-packet REPO
+```
+
+- `pending_review`: 보류된 위임 판정의 이유(`not_converging`, `rejection_without_evidence`, `risk_paths`), 반려 기준, 수렴 보류면 앞선 반려 라운드 수와 판정 규칙(`decision_rule`).
+- `findings`: 이번 라운드 리뷰 지적을 심각도 순으로 8개까지(넘친 수는 `omitted`). 지적마다 위치, 이슈, 제안, 같은 파일·같은 기준으로 앞 라운드에 나온 적이 있으면 그 라운드, 그리고 지적한 줄 앞뒤 3줄(`code`, 지적한 줄은 `>`로 표시)이 붙는다. 코드는 리뷰한 스냅샷(`post-N.json`)과 해시가 같은, 범위 안의 일반 텍스트 파일에서만 읽고 비밀값은 가린다. 그렇지 않으면 `code_missing`에 이유를 적는다.
+- `worker_report`: 일꾼이 보고한 상태, 미해결 항목, 위험, 요약. `acceptance`: 이번 라운드 수용 명령별 결과(수용을 돌리지 않은 라운드에는 없다). `round_changed_files`, 최근 6건의 `review_history`, `evidence` 패킷의 신호 10개까지.
+- 결과는 `authoritative:false`다. 모델 호출·파일 쓰기·상태 변경을 하지 않고, 컨트롤러 검사는 그대로 적용된다. 그림자 제안은 일치율을 부풀리지 않도록 싣지 않는다.
+- 오토파일럿 출력은 한 줄 JSON이다. 리드가 `tail -40`처럼 끝만 읽어도 묶음이 잘리지 않는다.
+- 계기: 2026-12-09 `worker_brief` large L01에서 리드 토큰의 87~93%가 오토파일럿 정지 뒤에 쓰였다. 정지마다 6~14턴을 작업 폴더 목록, 리뷰·결과 JSON 파싱, 지적한 소스 줄 읽기에 썼고, 턴마다 100~190K 문맥을 다시 읽었다. 같은 기록으로 만든 묶음은 15KB였고 지적 8개 모두에 코드 줄이 붙었다.
+
 ## 비용·시간 상한
 
 설정의 `limits` 또는 init brief의 `limits`:
