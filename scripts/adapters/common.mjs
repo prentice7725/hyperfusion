@@ -16,6 +16,8 @@ export function resultSchema(task_id,round) {
  const properties={task_id:{type:'string',const:task_id},round:{type:'integer',const:round},status:{type:'string',enum:['complete','blocked','needs_decision','failed']},summary:{type:'string'},files_read:strings,files_changed:strings,commands_run:strings,tests:{type:'array',items:{type:'object',properties:{command:{type:'string'},status:{type:'string',enum:['pass','fail','not_run']},environment_error:{type:'string'}},required:['command','status'],additionalProperties:false}},unresolved:strings,risks:strings,needs_lead_decision:{type:'boolean'},recommended_next_action:{type:'string'}};
  const required=Object.keys(properties);
  // 선택 항목: 다음 세션·다른 일꾼이 알아야 할 교훈. 리드가 승인해야 기억에 저장된다.
+ // 선택 항목: lead_feedback의 [repro: …] 항목을 시험으로 만들어 돌린 결과(WORKER_REPRO). 리드가 재현 스크립트를 직접 쓰지 않게 한다.
+ properties.repro_results={type:'array',maxItems:20,items:{type:'object',properties:{finding:{type:'string'},status:{type:'string',enum:REPRO_STATUSES},test:{type:'string'}},required:['finding','status','test'],additionalProperties:false}};
  properties.memory_candidates={type:'array',maxItems:3,items:{type:'object',properties:{type:{type:'string',enum:['error','procedure','episode','fact']},content:{type:'string'},keywords:strings},required:['type','content'],additionalProperties:false}};
  return {type:'object',properties,required,additionalProperties:false};
 }
@@ -23,7 +25,7 @@ export function resultSchema(task_id,round) {
 // 상담(advisor/committee) 결과 계약. 코드를 고치지 않고 판단 근거만 낸다.
 export function consultSchema(brief) {
  const c=brief.consult;
- const finding={type:'object',properties:{file:{type:'string'},line:{type:'integer',minimum:0},severity:{type:'string',enum:['blocker','major','minor','nit']},issue:{type:'string'},suggestion:{type:'string'}},required:['file','line','severity','issue','suggestion'],additionalProperties:false};
+ const finding={type:'object',properties:{file:{type:'string'},line:{type:'integer',minimum:0},severity:{type:'string',enum:['blocker','major','minor','nit']},issue:{type:'string'},suggestion:{type:'string'},repro:{type:'string'}},required:['file','line','severity','issue','suggestion','repro'],additionalProperties:false};
  const properties={task_id:{type:'string',const:brief.task_id},consult_id:{type:'string',const:c.id},member:{type:'string',const:c.member},summary:{type:'string'},findings:{type:'array',items:finding},root_cause:{type:'string'},plan:{type:'array',items:{type:'string'}},recommended_verdict:{type:'string',enum:['pass','redo','alternative','decision','none']},confidence:{type:'string',enum:['low','medium','high']}};
  // 위임 리뷰는 판정이 그대로 적용되므로 'none'을 허용하지 않고, 반려 사유 목록을 따로 받는다.
  if(c.mode==='review'){properties.recommended_verdict={type:'string',enum:['pass','redo','alternative','decision']};properties.blocking_criteria={type:'array',items:{type:'string'}};}
@@ -59,6 +61,14 @@ export const REVIEW_BOUNDARIES=`Check the boundaries the change handles: ${BOUND
 export const SAME_FAILURE='The same failure twice (the same error, timeout or hang) means you are stuck. Diagnose the cause once; if you cannot find it, stop and return blocked with the decisive error in unresolved. Changing only a timeout, a retry count, an output path or a wrapper is not a relevant change: do not rerun for it.';
 // 리뷰가 라운드마다 새 지적을 내면 수렴하지 않는다(NOT_CONVERGING은 그 뒤에야 잡는다). 이 변경이 만든 결함을 첫 리뷰에서 다 내고,
 // 실제 사용이 닿지 않는 경우와 원래 있던 결함으로는 막지 않게 한다. mixdog의 리뷰어 규칙(src/agents/reviewer/AGENT.md, Apache-2.0)을 참고했다.
+// 2026-12-09 large L01 standard: 리드 토큰의 24%가 리뷰 지적을 확인하려고 리드가 직접 쓴 재현 스크립트였다(소스 복사, 내부 함수 export, 입력 몇 개 실행).
+// 리뷰어는 읽기 전용이라 돌릴 수 없으니 재현 입력과 기대 결과를 적고, 다음 일꾼이 그것을 먼저 실패하는 시험으로 만들어 확인한다.
+// 리뷰어가 쓴 명령을 컨트롤러가 돌리지 않는다: 모델 출력이 일꾼 샌드박스 밖에서 실행되면 안 된다.
+export const REVIEW_REPRO='For every blocker or major finding, fill repro with the concrete input or steps that trigger it and the result you expect, exact enough for the next worker to write as a failing test (for example: call redactText("authorization=Bearer abc123") and expect no "abc123" in the output). You cannot run it; derive it from the code you read. Leave repro empty for minor and nit findings.';
+export const REPRO_STATUSES=['reproduced','not_reproduced','not_run'];
+export const WORKER_REPRO='Some lead_feedback items carry [repro: ...]. Before you change code for such an item, write its repro as a test and run it. Report every one in repro_results: finding (the F- id or file:line of the item), status reproduced (the test failed before your change), not_reproduced (it passed before your change; then change no code for that item and say so in summary) or not_run (you could not run it), and test (the test name or command). Keep the test. The lead reads repro_results instead of re-checking the finding.';
+// 셸이 없는 일꾼(허용 규칙 없는 Claude, 헤드리스 agy)은 허용 밖 명령 하나로 결과 없이 끝난다. 시험은 쓰되 돌리지 않게 한다.
+export const WORKER_REPRO_UNRUN='Some lead_feedback items carry [repro: ...]. Before you change code for such an item, write its repro as a test, but do not run it in this round; the controller runs the acceptance commands. Report every one in repro_results with status not_run, finding (the F- id or file:line of the item) and test (the test name).';
 // 같은 L01에서 Sol은 "이번 라운드에 전체 스위트·통합·크로스플랫폼 결과가 없다"를 반려 근거로 썼다. 그 결과는 컨트롤러 수용과 CI가 맡는다.
 export const REVIEW_EVIDENCE='Missing whole-suite, integration or cross-platform test results are not a finding and never block: the controller runs brief.acceptance_commands (see context.controller_acceptance) and CI runs the rest. Do not ask the worker to run them. A regression you can show by reading the code is still a finding.';
 export const REVIEW_SCOPE='Report only defects this change introduces, all of them in this review, most severe first. A case no real use reaches (a hypothetical input, an ordering the design rules out) is a minor finding, never a blocker or major, unless it loses data, breaks security or cannot recover. Defects that were there before this change get one minor finding in total and do not block. When context.recent_reviews shows an earlier rejection, recheck what was rejected and what the fix touched; do not reopen what an earlier review accepted, and name a blocker or major that was missed earlier as missed earlier.';
@@ -94,13 +104,14 @@ const CONSULT_RULES=[
  'context.contract_corrections, when present, lists contract corrections the lead recorded in earlier rounds. They amend the objective and success criteria: judge the change against the corrected contract, and do not report a defect that only contradicts the superseded wording.'
 ];
 const CONSULT_ORDERS={
- advisor:['You are an independent reviewer hired by the lead. Another worker produced the change described in context. Find what is wrong or missing against the success criteria.',REVIEW_EVIDENCE],
+ advisor:['You are an independent reviewer hired by the lead. Another worker produced the change described in context. Find what is wrong or missing against the success criteria.',REVIEW_EVIDENCE,REVIEW_REPRO],
  review:['You are the reviewer of record for this round. The lead applies your verdict as-is unless it overrides you, so be exact.',
   'Check the actual change (context.diff, and read new files directly) against every success criterion. pass only if every criterion is met by code you read and nothing in scope regresses.',
   'context.last_result deliberately withholds the worker\'s own summary, test claims and risk notes (see claims_withheld), and recent_reviews carries only earlier blocking criteria. Judge from the code and context.controller_acceptance, not from anyone\'s conclusion.',
   'When context.acceptance_tests is present, those protected tests decide acceptance and were written by the lead before the worker started. Check them against the objective and every success criterion: a criterion no test exercises, a tautological assertion, or a test that passes for the wrong reason is a finding at the test file and line. The worker cannot change a protected test, so report it with verdict decision instead of redo.',
   REVIEW_SCOPE,
   REVIEW_EVIDENCE,
+  REVIEW_REPRO,
   'For anything but pass, blocking_criteria must list each unmet criterion id (e.g. AC2) or a short concrete defect. Every finding needs file and line so the next worker can act without the lead re-reading the diff.',
   'A redo or alternative counts only with at least one blocker or major finding at a real line (line >= 1) that shows the defect. Without one, your rejection is treated as advisory and the lead may overrule it.',
   'Verdict: redo when the same worker can fix it, alternative when the approach itself is wrong, decision only when requirements or architecture are ambiguous and the lead must choose.'],
@@ -135,12 +146,14 @@ export function prompt(brief,lease) {
  // 코딩 정책은 구현 라운드에만 붙인다. 브리프의 범위·성공 기준·결과 형식이 정책보다 우선한다.
  // brief_style도 작업 설정에서만 오고(fusion-state의 begin), 지시문의 brief에는 싣지 않는다.
  const {coding_policy:policyId,lead_model:__,brief_style:style,...plain}=brief,policy=policyId?codingPolicy(policyId):null,lean=style==='lean';
+ // 재현이 붙은 지적을 받은 라운드에만 붙인다. 다른 라운드의 지시문은 그대로다.
+ const repro=JSON.stringify(plain.lead_feedback??null).includes('[repro: ');
  const policyOrders=policy?[`Coding policy "${policy.id}" applies to how you write code. The brief scope, success criteria, lead_feedback and result rules take precedence over it. Put anything you deliberately skipped or did not check, and any risk, in risks; never as prose.`,policy.text]:[];
  return JSON.stringify({protocol:PROTOCOL,package_version:VERSION,...communication,lead,worker:lease.owner,brief:plain,
  ...(policy?{coding_policy:{id:policy.id,sha256:policy.sha256,source:policy.source}}:{}),
  ...(lean?{brief_style:'lean'}:{}),
- result_template:{task_id:brief.task_id,round:brief.round,status:'complete',summary:'Describe actual outcome',files_read:[],files_changed:[],commands_run:[],tests:[],unresolved:[],risks:[],needs_lead_decision:false,recommended_next_action:'review'},
- result_rules:IMPLEMENT_RULES,instructions:[...commonOrders,...(lean?LEAN_ORDERS:IMPLEMENT_ORDERS),...(brief.acceptance_commands?[ACCEPTANCE]:[]),...policyOrders]});
+ result_template:{task_id:brief.task_id,round:brief.round,status:'complete',summary:'Describe actual outcome',files_read:[],files_changed:[],commands_run:[],tests:[],unresolved:[],risks:[],needs_lead_decision:false,recommended_next_action:'review',...(repro?{repro_results:[]}:{})},
+ result_rules:IMPLEMENT_RULES,instructions:[...commonOrders,...(lean?LEAN_ORDERS:IMPLEMENT_ORDERS),...(repro?[WORKER_REPRO]:[]),...(brief.acceptance_commands?[ACCEPTANCE]:[]),...policyOrders]});
 }
 
 export function bashRules(brief) {
