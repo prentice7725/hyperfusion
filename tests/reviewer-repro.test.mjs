@@ -60,6 +60,8 @@ test('repro_results are optional: valid rows are kept, malformed rows are droppe
  assert.deepEqual(kept.repro_results,[good]);
  const none=checkResult({...baseResult,repro_results:'junk'},'t1',1);
  assert.equal('repro_results' in none,false);
+ // Codex's strict schema makes the slot required, so an empty list must pass too (tests/r2-feedback.test.mjs).
+ assert.equal('repro_results' in checkResult({...baseResult,repro_results:[]},'t1',1),false);
  assert.equal('repro_results' in checkResult({...baseResult},'t1',1),false);
 });
 

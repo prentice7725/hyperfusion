@@ -137,6 +137,7 @@ test('every optional field of the worker result schema is one Codex can fill wit
  assert.deepEqual(optional.sort(),[
   'result.properties.memory_candidates.items.keywords',   // 빈 배열을 받는다(memory-policy)
   'result.properties.tests.items.environment_error',      // 빈 문자열을 받는다(contracts)
-  'result.memory_candidates'                              // 빈 배열을 받는다(memory-policy)
+  'result.memory_candidates',                             // 빈 배열을 받는다(memory-policy)
+  'result.repro_results'                                  // 빈 배열을 받는다(contracts: 남은 항목이 없으면 칸을 지운다)
  ].sort(),`a new optional field in the worker result schema: make sure an empty value is accepted, then list it here — ${JSON.stringify(optional)}`);
 });
