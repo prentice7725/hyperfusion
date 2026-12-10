@@ -9,6 +9,7 @@ import {spawn,execFileSync} from 'node:child_process';
 import {read,atomic} from './artifact.mjs';
 import {controlPath} from './control-dir.mjs';
 import {LARGE_CASES,treeFiles} from './benchmark-fixtures.mjs';
+import {affectedTests} from './regression-check.mjs';
 
 export const defaultHiddenDir=()=>process.env.HF_BENCHMARK_HIDDEN??path.join(os.homedir(),'.hyperfusion','benchmark-hidden');
 const SKIP=/^(?:\.git|node_modules|\.build|\.hf-tmp)(?:\/|$)/;
@@ -54,22 +55,8 @@ export function scopeViolations(changed,{editable=[],protectedFiles=[]}={}) {
 }
 
 // Static ES import graph inside the tree. A test is affected when it reaches a changed file.
-const IMPORT=/(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"](\.{1,2}\/[^'"]+)['"]/g;
-export function affectedTests(files,changed) {
- const deps=new Map();
- const resolve=(from,spec)=>path.posix.normalize(path.posix.join(path.posix.dirname(from),spec));
- for(const [file,body] of files)if(/\.m?js$/.test(file))deps.set(file,[...body.toString('utf8').matchAll(IMPORT)].map(m=>resolve(file,m[1])));
- const hit=new Set(changed),memo=new Map();
- const reaches=(file,seen=new Set())=>{
-  if(memo.has(file))return memo.get(file);
-  if(hit.has(file))return true;
-  if(seen.has(file))return false;
-  seen.add(file);
-  const r=(deps.get(file)??[]).some(d=>reaches(d,seen));
-  memo.set(file,r);return r;
- };
- return [...files.keys()].filter(f=>/^tests\/[^/]+\.test\.mjs$/.test(f)&&reaches(f)).sort();
-}
+// The controller's regression check (regression-check.mjs) selects tests with the same graph.
+export {affectedTests};
 
 function runTest(cwd,file,timeout=TEST_TIMEOUT_MS) {
  const {NODE_TEST_CONTEXT,...env}=process.env;

@@ -26,6 +26,7 @@ import {compactView} from './lead-view.mjs';
 import {gatePacket,NOT_CONVERGING_RULE} from './gate-packet.mjs';
 import {isPreserve,checkPreserve,protectedChanges,acceptanceTestsContext} from './preserve.mjs';
 import {staticFeedback,staticCriteria,staticBaselineError,passingStaticRecord,STATIC_TIMEOUT_MS} from './static-gate.mjs';
+import {selectRegressionTests,regressionFeedback,regressionCriteria,REGRESSION_TIMEOUT_MS} from './regression-check.mjs';
 import {modifiedAcceptanceTests} from './acceptance-integrity.mjs';
 import {hookObservation} from './hook-observation.mjs';
 import {leadIdentity,leadPowers,assertLeadFamily} from './lead-host.mjs';
@@ -1140,6 +1141,8 @@ function begin(c,input) {
     input={...inherited,...input};
   }
   // 정적 검사는 init의 계약이다. 뒤 브리프가 static_commands를 빠뜨려도 관문이 사라지지 않게 처음 값을 이어받는다.
+  // 회귀 검사도 init의 계약이다(regression-check.mjs).
+  if(input&&!Object.hasOwn(input,'regression_tests')&&initialBrief?.regression_tests)input={regression_tests:initialBrief.regression_tests,...input};
   if(input&&!Object.hasOwn(input,'static_commands')&&initialBrief?.static_commands){
     input={...Object.fromEntries(['static_commands','static_timeout_ms','static_protect'].filter(k=>initialBrief[k]!==undefined).map(k=>[k,initialBrief[k]])),...input};
   }
@@ -1217,7 +1220,7 @@ function begin(c,input) {
     const unmet=(last?.blocking_criteria??[])
       .map(criterion=>`Unmet: ${criterion}${last.rationale?' ('+last.rationale.slice(0,200)+')':''}`);
     // 수용 테스트 실패로 컨트롤러가 되돌린 라운드는 실패 출력이 곧 명령서다.
-    const machine=[...(last?.static_feedback??[]),...(last?.acceptance_feedback??[])];
+    const machine=[...(last?.static_feedback??[]),...(last?.acceptance_feedback??[]),...(last?.regression_feedback??[])];
     const items=machine.length?[...located,...machine]:[...located,...unmet];
     if(!items.length)throw Error('Last review has no findings or blocking criteria to forward; write lead_feedback yourself');
     input={...input,lead_feedback:items};
@@ -1631,6 +1634,82 @@ function staticRun(c,brief,stage,reference,{trust=false,known=null}={}) {
   return record;
 }
 
+// 회귀 검사(regression-check.mjs). 바뀐 파일에 닿는 기존 시험을 한 번의 감독 실행 안에서 병렬로 돌리고, 실패만 순차로 다시 돌려
+// 시작 트리(HEAD)와 비교한다. 결과는 regression-N-<시각>.json에 남고 s.regression이 이 라운드·트리에 대한 증거가 된다.
+const RUNNER_REGRESSION=fileURLToPath(new URL('./regression-check.mjs',import.meta.url));
+const quote=x=>'"'+String(x).replace(/"/g,'\\"')+'"';
+function regressionRun(c,brief,reference,{trust=false,known=null}={}) {
+  const s=c.s,n=s.iteration,spec=brief.regression_tests;
+  const name=`regression-${n}-${Date.now()}`;
+  const ignoredNow=ignoredManifest(c.root,brief.acceptance_artifacts);
+  const touched=reference?ignoredChanges(reference,ignoredNow):['(no ignored-file baseline for this round)'];
+  const before=known??snapshot(c.root);
+  const record={kind:'regression',round:n,at:new Date().toISOString(),command:spec.command,globs:spec.files};
+  if(touched.length&&!trust){
+    Object.assign(record,{status:'skipped',ignored_changes:touched.slice(0,50),
+      reason:'gitignored files changed since acceptance ran, so a test could run code the snapshot does not show; inspect them, then verify with acceptance_trust_ignored:true'});
+  } else {
+    const changed=taskChangeEvidence(c.taskdir(),s,before).changed;
+    const selection=selectRegressionTests(c.root,spec,{changed,acceptanceCommands:brief.acceptance_commands??[]});
+    Object.assign(record,{changed:changed.slice(0,200),selected:selection.files,candidates:selection.candidates,unsafe_paths:selection.unsafe.slice(0,20),truncated:selection.truncated});
+    if(!selection.files.length)Object.assign(record,{status:'pass',files:0,regressions:[],tree_digest:before.digest});
+    else {
+      const input=path.join(c.taskdir(),`${name}-input.json`),out=path.join(c.taskdir(),`${name}-out.json`);
+      atomic(input,{root:c.root,files:selection.files,command:spec.command,out,
+        ...(spec.concurrency?{concurrency:spec.concurrency}:{}),...(spec.file_timeout_ms?{file_timeout_ms:spec.file_timeout_ms}:{})});
+      const started=Date.now();
+      const results=supervisedAcceptance(c,brief,'regression',before,{kind:'regression',commands:[`${quote(process.execPath)} ${quote(RUNNER_REGRESSION)} ${quote(input)}`],timeout_ms:spec.timeout_ms??REGRESSION_TIMEOUT_MS});
+      record.duration_ms=Date.now()-started;
+      record.results=results;
+      record.quiescent=results.every(r=>r.quiescence?.quiescent===true);
+      const run=results[0]?.status==='pass'&&fs.existsSync(out)?read(out):null;
+      if(run)Object.assign(record,run,{status:run.status});
+      else Object.assign(record,{status:'error',reason:`the regression runner did not finish (${results[0]?.code??results[0]?.status??'no result'}): ${String(results[0]?.output_tail??'').slice(-400)}`});
+      const after=snapshot(c.root);
+      record.tree_changed=changes(before,after);
+      if(!record.tree_changed.length&&after.digest!==before.digest)record.tree_changed=['(git status or index)'];
+      record.tree_digest=after.digest;
+    }
+  }
+  c.art(`${name}.json`,record);
+  s.regression={round:n,status:record.status,file:`${name}.json`,tree_digest:record.tree_digest??null,regressions:(record.regressions??[]).length};
+  return record;
+}
+function regressionRedo(record) {
+  const files=record.regressions.map(r=>r.file);
+  return {verdict:'redo',reviewed_by:'controller',rationale:`Existing tests that passed before this task now fail (${files.join(', ')}) during the controller's regression check`,
+    blocking_criteria:regressionCriteria(record),commands_run:files.map(f=>record.command.replace('{file}',f)),independent_diff_review:true,
+    regression_feedback:regressionFeedback(record)};
+}
+const regressionCurrent=(s,digest)=>s.regression?.round===s.iteration&&s.regression.status==='pass'&&s.regression.tree_digest===digest;
+// VERIFY에서 회귀 검사를 돌린다. 이미 이 라운드·트리에서 통과했으면 다시 돌리지 않는다. 돌려보내면 applyReview 결과를, 아니면 null을 낸다.
+function regressionGate(c,brief,input,now) {
+  const s=c.s;
+  if(!brief.regression_tests||regressionCurrent(s,now.digest))return null;
+  const prev=s.acceptance?.round===s.iteration?s.acceptance:null;
+  const reference=(prev?.ignored_after?c.optional(prev.ignored_after):null)??c.optional(`ignored-base-${s.iteration}.json`);
+  const record=regressionRun(c,brief,reference,{trust:input.acceptance_trust_ignored===true,known:now});
+  if(acceptanceHalt(c,record))return s;
+  if(record.status==='skipped'){c.save();throw Error(`REGRESSION_NOT_RUN: ${record.reason}. Changed: ${record.ignored_changes.join(', ')}`);}
+  if(record.status==='error'){c.save();throw Error(`REGRESSION_UNAVAILABLE: ${record.reason}; see ${s.regression.file}`);}
+  if(record.status==='fail'){
+    if(s.owner==='lead'){c.save();throw Error('REGRESSION_FAILING: '+record.regressions.map(r=>r.file).join(', ')+' passed before the task and fail on the lead round; fix them before CLOSE');}
+    return applyReview(c,regressionRedo(record),record.tree_digest);
+  }
+  c.save();
+  return null;
+}
+// 오토파일럿이 VERIFY에 닿으면 리드를 부르기 전에 이 명령으로 회귀 검사를 먼저 돌린다(리드 토큰을 쓰지 않는다).
+function regression(c,input) {
+  const s=c.s;
+  if(s.phase!=='VERIFY')throw Error('Invalid phase '+s.phase+' for regression');
+  const brief=read(path.join(c.taskdir(),`brief-${s.iteration}.json`));
+  if(!brief.regression_tests)throw Error('This task has no regression_tests');
+  const now=snapshot(c.root);
+  if(now.digest!==s.post_digest){s.phase='RECOVERY_REQUIRED';c.save();throw Error('Tree drift during the regression check');}
+  return regressionGate(c,brief,input,now)??s;
+}
+
 // 직전 라운드가 같은 일꾼의 failed 결과를 컨트롤러가 되돌린 라운드였는지. failed 자동 반려는 연속 한 번까지다.
 function previousFailedReturn(s) {
   const last=(s.reviews??[]).at(-1);
@@ -1653,10 +1732,10 @@ function controllerRedo(brief,when,st,acc) {
 // into reusable evidence. Only proven shutdown or explicit lead recovery clears it.
 const acceptanceMarker=c=>path.join(c.dir,'locks/acceptance.json');
 // 정적 검사도 같은 실행기와 같은 표식을 쓴다(둘이 동시에 돌지 않는다). kind:'static'이면 static_commands를 돌린다.
-function supervisedAcceptance(c,brief,stage,before,{kind='acceptance'}={}) {
+function supervisedAcceptance(c,brief,stage,before,{kind='acceptance',commands:given=null,timeout_ms:givenTimeout=null}={}) {
   const s=c.s,budget=budgetStatus(c.root,s);
-  const commands=kind==='static'?brief.static_commands:brief.acceptance_commands;
-  const timeout_ms=kind==='static'?brief.static_timeout_ms??STATIC_TIMEOUT_MS:brief.acceptance_timeout_ms;
+  const commands=given??(kind==='static'?brief.static_commands:brief.acceptance_commands);
+  const timeout_ms=givenTimeout??(kind==='static'?brief.static_timeout_ms??STATIC_TIMEOUT_MS:brief.acceptance_timeout_ms);
   const deadline_ms=s.limits?.max_wall_ms===undefined?null:Date.parse(s.started_at)+s.limits.max_wall_ms;
   if(budget.reason)return commands.map(command=>({command,status:'not_run',code:'BUDGET_EXCEEDED',
     output_tail:'',quiescence:{quiescent:true,reason:'Budget exhausted; command not started'}}));
@@ -1913,6 +1992,12 @@ function verify(c,input) {
     }
   }
   if(acceptanceHalt(c,null))return s;
+  // 회귀 검사: 오토파일럿이 이미 돌렸으면 그 결과를 쓰고, 아니면 여기서 돌린다. 회귀가 있으면 닫지 않고 일꾼에게 돌려보낸다.
+  if(brief.regression_tests){
+    let returned;
+    try{returned=regressionGate(c,brief,input,now);}catch(e){s.scope_exceptions=before;c.save();throw e;}
+    if(returned){s.scope_exceptions=before;return returned;}
+  }
   // AC 추적표는 컨트롤러가 실행한 마지막 수용 결과로 만든다. 명령이 없는 기준은 리뷰로 확인된 것으로만 적는다.
   const results=auto&&s.acceptance?.file?(c.optional(s.acceptance.file)?.results??[]):[];
   const ac=acTable(brief,results,{reviewed:true});
@@ -1920,6 +2005,7 @@ function verify(c,input) {
   if(unproven.length){s.scope_exceptions=before;throw Error('AC_NOT_PROVEN: '+unproven.map(r=>r.id).join(', ')+' has no passing acceptance result');}
   c.art('verification.json',{...input,acceptance_test_changes:modifiedTests,...(evidence?{acceptance:evidence.reused?evidence:{file:s.acceptance.file,status:evidence.status}}:{}),
     ...(staticEvidence?{static:staticEvidence.reused?staticEvidence:{file:s.static.file,status:staticEvidence.status,...(staticEvidence.config_changed?{config_changed:staticEvidence.config_changed,config_change_reason:staticEvidence.config_change_reason}:{})}}:{}),ac_table:ac,
+    ...(brief.regression_tests&&s.regression?{regression:{file:s.regression.file,status:s.regression.status}}:{}),
     changed_files:cumulative.changed,unattributed_changes:cumulative.unattributed_changes});
   s.phase='CLOSE';
   s.closed_at=new Date().toISOString();
@@ -2367,9 +2453,16 @@ function grantImplement(c,input) {
 }
 
 const SELF=fileURLToPath(import.meta.url);
-// 지시형 테이크오버 추천 순서: 빠른 A급부터(Grok 약 25초/턴), 느린 A급(Terra), B급 순. 설치·허용·팀 파일 검사를 통과한 일꾼만 남는다.
-const DIRECTED_ORDER=['grok','sonnet','terra','haiku','luna','antigravity'];
-export const DIRECTED_RULE='Write the fix list yourself (lead_feedback: {file,line,comment} items exact enough to apply without design work), then begin with executor set to a directed candidate and takeover_reason, and run autopilot: the worker applies the list on the lead takeover budget and the usual review follows. Omit executor only when no candidate fits; then you edit as the lead.';
+// 지시형 테이크오버 추천 순서: 자기 셸이 있는 A급부터(Grok 약 25초/턴, Terra), 셸을 브리프 규칙으로만 받는 Sonnet·Haiku, B급 순.
+// 설치·허용·팀 파일 검사를 통과한 일꾼만 남는다.
+// 2026-12-10 large L02: 남은 일이 "실패하는 시험 하나를 돌려 원인 찾기"였는데 리드가 일꾼 예산이 바닥났다고 보고 Sonnet을 골랐다.
+// Sonnet은 executor_bash_rules 없이는 셸이 없어 7~8라운드를 잃었다. 그래서 후보마다 셸 범위를 보이고, 일꾼 예산은 보지 않는다고 적는다.
+const DIRECTED_ORDER=['grok','terra','sonnet','haiku','luna','antigravity'];
+// 일꾼 CLI별 셸 범위. own: 자기 셸로 시험을 돌린다(Codex 샌드박스, Grok 금지 목록). rules: brief.executor_bash_rules에 적은 명령만.
+// none: 헤드리스 agy는 명령 단위 허용 규칙이 없어 셸을 쓰지 못한다.
+const SHELL_BY_CLI={codex:'own',grok:'own',claude:'rules',agy:'none'};
+export const shellAccess=name=>SHELL_BY_CLI[MEMBERS[name]?.binary]??'none';
+export const DIRECTED_RULE='Write the fix list yourself (lead_feedback: {file,line,comment} items exact enough to apply without design work), then begin with executor set to a directed candidate and takeover_reason, and run autopilot: the worker applies the list on the lead takeover budget and the usual review follows. Worker round budgets do not limit a directed takeover, so a worker whose rounds ran out is still a candidate. Check shell before you pick: own runs any test command, rules runs only the commands you list in executor_bash_rules, none runs no commands. When the fix list needs a test run, pick an own candidate or pass executor_bash_rules. Omit executor only when no candidate fits; then you edit as the lead.';
 
 // 오토파일럿이 이 작업의 다음 라운드를 이어 갈 수 있는가. 조건은 autopilot.mjs가 시작할 때 확인하는 것과 같다:
 // 수용 명령이 기준 트리에서 red로 확인됐고(preserve 작업은 green-acknowledged), 이번 브리프에 수용 명령이 있고, auto_apply 또는 adaptive.
@@ -2390,7 +2483,7 @@ const AUTOPILOT_AFTER_GATE='After you answer a lead gate, hand the rounds back t
 // 테이크오버 단계에서 리드에게 보이는 선택지. 지시형이 기본 추천이고, 맡을 일꾼이 없을 때만 리드가 직접 고친다.
 function takeoverOptions(c) {
   const candidates=c.directedCandidates();
-  return {directed_candidates:candidates,recommended:candidates[0]??'lead',rule:DIRECTED_RULE};
+  return {directed_candidates:candidates,shell:Object.fromEntries(candidates.map(n=>[n,shellAccess(n)])),recommended:candidates[0]??'lead',rule:DIRECTED_RULE};
 }
 function nextStep(c) {
   const s=c.s,root=c.root;
@@ -2489,7 +2582,7 @@ function nextStep(c) {
   }
 }
 
-const ACTIONS={'resolve-finding':resolveFinding,'auto-recover':autoRecover,'policy-approve':policyApprove,consult,'consult-finish':consultFinish,begin,finish,review,decide,verify,recover,'grant-implement':grantImplement,'lead-decision':leadDecision};
+const ACTIONS={regression,'resolve-finding':resolveFinding,'auto-recover':autoRecover,'policy-approve':policyApprove,consult,'consult-finish':consultFinish,begin,finish,review,decide,verify,recover,'grant-implement':grantImplement,'lead-decision':leadDecision};
 
 export const reconcile=(root,input={})=>run(root,'reconcile',input);
 
