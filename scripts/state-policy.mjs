@@ -22,7 +22,7 @@ export function assertAction(phase,action,input={}) {
 export function nextAction(phase,consultOpen=false) {
  if(consultOpen)return 'consult-finish';
  return {PLAN:'begin',REDO:'begin with lead_feedback',ALTERNATIVE_REQUIRED:'begin with an alternative executor',
-  TAKEOVER_REQUIRED:'begin with takeover_reason',EXECUTING:'run the bridge, then finish after quiescence',
+  TAKEOVER_REQUIRED:'begin with takeover_reason, and executor plus your fix list for a lead-directed worker round',EXECUTING:'run the bridge, then finish after quiescence',
   REVIEW:'review or delegate-review',LEAD_DECISION_REQUIRED:'lead-decision',VERIFY:'verify',DECISION_REQUIRED:'decide',RECOVERY_REQUIRED:'recover',
   CLOSE:'init a new task',BLOCKED:'report the blocker, then init a new task',ARCHIVED:'init a new task'}[phase];
 }

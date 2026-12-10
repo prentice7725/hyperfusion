@@ -145,6 +145,7 @@ node scripts/fusion-state.mjs gate-packet REPO
 
 - `pending_review`: 보류된 위임 판정의 이유(`not_converging`, `rejection_without_evidence`, `risk_paths`), 반려 기준, 수렴 보류면 앞선 반려 라운드 수와 판정 규칙(`decision_rule`).
 - `findings`: 이번 라운드 리뷰 지적을 심각도 순으로 8개까지(넘친 수는 `omitted`). 지적마다 위치, 이슈, 제안, 같은 파일·같은 기준으로 앞 라운드에 나온 적이 있으면 그 라운드, 리뷰어가 적은 재현(`repro`), 그리고 지적한 줄 앞뒤 3줄(`code`, 지적한 줄은 `>`로 표시)이 붙는다. 코드는 리뷰한 스냅샷(`post-N.json`)과 해시가 같은, 범위 안의 일반 텍스트 파일에서만 읽고 비밀값은 가린다. 그렇지 않으면 `code_missing`에 이유를 적는다.
+- `takeover`: `TAKEOVER_REQUIRED`로 멈췄을 때만. 지시형 테이크오버 후보(`directed_candidates`), 추천(`recommended`), 규칙(`rule`). 리드는 `next`를 따로 부르지 않고 수정 목록을 써서 begin한다([런타임](runtime.md)).
 - `worker_report`: 일꾼이 보고한 상태, 미해결 항목, 위험, 요약, 그리고 재현을 시험으로 돌린 결과(`repro_results`, [검수 프로토콜](review-protocol.md)의 반려 근거). `acceptance`: 이번 라운드 수용 명령별 결과(수용을 돌리지 않은 라운드에는 없다). `round_changed_files`, 최근 6건의 `review_history`, `evidence` 패킷의 신호 10개까지.
 - 결과는 `authoritative:false`다. 모델 호출·파일 쓰기·상태 변경을 하지 않고, 컨트롤러 검사는 그대로 적용된다. 그림자 제안은 일치율을 부풀리지 않도록 싣지 않는다.
 - 오토파일럿 출력은 한 줄 JSON이다. 리드가 `tail -40`처럼 끝만 읽어도 묶음이 잘리지 않는다.

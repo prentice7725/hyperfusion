@@ -12,7 +12,7 @@ import {TERMINAL_PHASES,nextAction} from './state-policy.mjs';
 
 // 단계를 사용자가 읽는 말로. 원래 이름도 함께 보여 줘서 문서·로그와 대조할 수 있게 한다.
 const PHASE_LABEL={
- PLAN:'시작 대기',REDO:'재작업 대기',ALTERNATIVE_REQUIRED:'교체 일꾼 필요',TAKEOVER_REQUIRED:'리드 직접 수정 승인 필요',
+ PLAN:'시작 대기',REDO:'재작업 대기',ALTERNATIVE_REQUIRED:'교체 일꾼 필요',TAKEOVER_REQUIRED:'테이크오버 필요(지시형 또는 리드 직접)',
  EXECUTING:'일꾼 실행 중',REVIEW:'리뷰 차례',LEAD_DECISION_REQUIRED:'리드 판단 차례',DECISION_REQUIRED:'사용자 판단 필요',
  VERIFY:'검증 차례',RECOVERY_REQUIRED:'복구 필요'
 };

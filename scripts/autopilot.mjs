@@ -68,6 +68,8 @@ export async function autopilot(root,{max_steps=64,signal,recheck={}}={}) {
   let gate=null;
   if(GATE_STOPS.has(reason)&&s.task_id===task){
    try{gate=gatePacket(root,s,controlPath(root,'tasks',task),{reason});}catch(e){gate={unavailable:true,error:errorRecord(e)};}
+   // 테이크오버에서는 지시형 후보를 같이 싣는다. 리드가 next를 따로 부르지 않고 바로 수정 목록을 쓴다.
+   if(reason==='TAKEOVER_REQUIRED'&&gate&&!gate.unavailable){try{gate.takeover=run(root,'next').takeover??null;}catch(e){gate.takeover={unavailable:true,error:errorRecord(e)};}}
   }
   try{if(s.task_id===task)refreshAutomationMetrics(root,s);}catch(e){journal.metrics_error=errorRecord(e);atomic(file,journal);}
   // 복구 단계로 멈췄다면 왜 멈췄는지(프로세스 정지 미확인 등)를 함께 돌려준다. 호출한 쪽과 CI 로그에서 바로 보인다.

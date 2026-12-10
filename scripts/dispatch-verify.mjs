@@ -41,7 +41,9 @@ export function verifyExecute(root,state,dir,request,lease) {
   }
  }
  // begin과 같은 규칙으로 만든다. coding_policy와 brief_style은 brief 파일이 아니라 작업 설정에서 온다.
- const brief={...read(path.join(dir,`brief-${n}.json`)),repo_root:root,round:n,coding_policy:state.configuration?.coding_policy,brief_style:briefStyle(state.configuration?.worker_brief,owner),lead_model:state.configuration?.lead_model};
+ const brief={...read(path.join(dir,`brief-${n}.json`)),repo_root:root,round:n,coding_policy:state.configuration?.coding_policy,brief_style:briefStyle(state.configuration?.worker_brief,owner),lead_model:state.configuration?.lead_model,
+  // 지시형 테이크오버 표시도 begin과 같이 상태 기록에서 온다.
+  ...(state.implementation_selection?.source==='lead-directed'&&state.implementation_selection.round===n?{lead_directed:true}:{})};
  const planned=implementDispatch(state,owner);
  const expected=a.dispatch(brief,lease,{session:state.sessions?.[owner]??null,resume:!!request.cli?.resume,probe:a.probe(planned.options,{fresh:false}),promptFile:path.join(dir,`prompt-${n}.txt`),...planned});
  compare(`dispatch-${n}.json`,expected,request);
