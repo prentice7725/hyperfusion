@@ -1196,7 +1196,8 @@ function begin(c,input) {
     const last=s.reviews.at(-1);
     const located=(last?.findings??[])
       .filter(f=>['blocker','major'].includes(f.severity))
-      .map(f=>({file:f.file,...(f.line?{line:f.line}:{}),comment:`${f.issue}${f.suggestion?' → '+f.suggestion:''}`}));
+      // 재현이 있으면 그대로 붙인다. 일꾼은 그것을 먼저 시험으로 만들어 repro_results에 보고한다(WORKER_REPRO).
+      .map(f=>({file:f.file,...(f.line?{line:f.line}:{}),comment:`${f.issue}${f.suggestion?' → '+f.suggestion:''}${typeof f.repro==='string'&&f.repro.trim()?` [repro: ${f.repro.trim().slice(0,600)}]`:''}`}));
     const unmet=(last?.blocking_criteria??[])
       .map(criterion=>`Unmet: ${criterion}${last.rationale?' ('+last.rationale.slice(0,200)+')':''}`);
     // 수용 테스트 실패로 컨트롤러가 되돌린 라운드는 실패 출력이 곧 명령서다.

@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import {denyRules} from '../bash-policy.mjs';
-import {schemaFor,prompt,bashRules,editDeny,secretReadDeny,probe as probeCli,ACCEPTANCE,RUN_TESTS,FULL_SUITE} from './common.mjs';
+import {schemaFor,prompt,bashRules,editDeny,secretReadDeny,probe as probeCli,ACCEPTANCE,RUN_TESTS,FULL_SUITE,WORKER_REPRO,WORKER_REPRO_UNRUN} from './common.mjs';
 import {memberBinary,MEMBERS} from '../member-registry.mjs';
 import {LIMIT_TEXT} from '../provider-limit.mjs';
 
@@ -18,7 +18,7 @@ export function commandOrders(text,rules,brief) {
  const refused='Any refused tool call fails the whole round, even when the code is correct.';
  if(!rules.length){
   // 셸이 없으면 전체 스위트 금지 문장은 뜻이 없다(아래 "never call Bash"가 덮는다).
-  p.instructions=[...p.instructions.filter(x=>x!==FULL_SUITE).map(x=>x===RUN_TESTS?NO_SHELL_CHECK:x===ACCEPTANCE?NO_SHELL_ACCEPTANCE:x),
+  p.instructions=[...p.instructions.filter(x=>x!==FULL_SUITE).map(x=>x===RUN_TESTS?NO_SHELL_CHECK:x===ACCEPTANCE?NO_SHELL_ACCEPTANCE:x===WORKER_REPRO?WORKER_REPRO_UNRUN:x),
    `You have no shell in this round: never call Bash. ${refused} This overrides any line in the brief or lead_feedback that tells you to run a command; list such commands in tests as not_run.`];
  }else{
   p.instructions.push(`Bash is limited to commands matching these patterns (a trailing * matches any rest of the command): ${rules.map(r=>JSON.stringify(r.replace(/^Bash\((.*)\)$/,'$1'))).join(', ')}. Run each command alone and exactly as it matches: no pipes, redirects, 2>&1, ;, &&, ||, subshells or environment prefixes. ${refused} If a command you want, including an acceptance command, matches no pattern, do not run it: list it in tests as not_run, and the controller runs the acceptance commands after you finish.`);

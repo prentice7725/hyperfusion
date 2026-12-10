@@ -49,7 +49,7 @@ function observation(source,f,index,post) {
   reviewer:source.reviewer,round:source.round,digest:source.digest,verdict:source.verdict,
   ac_ids:findingCriteria(f,source.blocking),file:safePath(file)?file:null,line,
   file_sha256:post?.files?.[file]?.sha256??null,issue:clip(issue,1500),issue_hash:hash(issue),
-  severity:typeof f?.severity==='string'?f.severity:'unknown',suggestion:clip(f?.suggestion,1000),
+  severity:typeof f?.severity==='string'?f.severity:'unknown',suggestion:clip(f?.suggestion,1000),repro:clip(f?.repro,1000),
   evidence_hash:evidence===null?null:hash(evidence),evidence:clip(evidence,500)};
 }
 
@@ -233,7 +233,8 @@ export function revisionPacket(state,dir) {
   const row=issue.observations.at(-1),location=row.current_location;
   const line=['original','unchanged','mapped'].includes(location.status)?location.line:null;
   const d=disposed.get(issue.id),note=d?` [lead: ${d.bucket} — ${clip(d.reason,200)}]`:'';
-  const comment=clip(`${issue.id} ${issue.ac_ids.join(' ')}: ${issue.issue}${row.suggestion?' → '+row.suggestion:''}${issue.disagreement?' [review disagreement: inspect all sources]':''}${note}`,800);
+  const repro=row.repro?.trim()?` [repro: ${clip(row.repro.trim(),600)}]`:'';
+  const comment=clip(`${issue.id} ${issue.ac_ids.join(' ')}: ${issue.issue}${row.suggestion?' → '+row.suggestion:''}${issue.disagreement?' [review disagreement: inspect all sources]':''}${note}`,800)+repro;
   if(issue.file&&line)feedback.push({file:issue.file,line,comment});
   else feedback.push(`${comment} [historical location ${issue.file??'unknown'}:${issue.line??'?'}; re-locate before editing]`);
  }

@@ -110,6 +110,12 @@ export function result(v,task_id,round) {
  requireThat(v.status!=='complete'||(!v.needs_lead_decision&&!v.unresolved.length&&!v.tests.some(t=>t.status==='fail'&&!environmentFailure(t))),'Contradictory complete result');
  // 기억 후보는 덤으로 받는 선택 항목이다. 모양이 틀려도 라운드를 실패시키지 않는다(장부에 올릴 때 걸러서 사유와 함께 남긴다).
  requireThat(v.memory_candidates===undefined||Array.isArray(v.memory_candidates),'Invalid memory_candidates (a list of up to 3)');
+ // 재현 결과도 덤이다. 모양이 틀린 항목은 라운드를 실패시키지 않고 버린다(남은 것이 없으면 칸을 지운다).
+ if(v.repro_results!==undefined){
+  const kept=Array.isArray(v.repro_results)?v.repro_results.filter(r=>r&&typeof r==='object'&&str(r.finding)&&['reproduced','not_reproduced','not_run'].includes(r.status)&&typeof r.test==='string')
+   .slice(0,20).map(r=>({finding:r.finding.trim().slice(0,200),status:r.status,test:r.test.trim().slice(0,500)})):[];
+  if(kept.length)v.repro_results=kept;else delete v.repro_results;
+ }
  return v;
 }
 export function review(v) {
@@ -156,7 +162,7 @@ export function consultResult(v,task_id,consult_id,member,mode) {
   requireThat(v.recommended_verdict==='pass'?v.blocking_criteria.length===0:v.blocking_criteria.length>0,'Review verdict and blocking_criteria disagree');
  }
  requireThat(Array.isArray(v.findings)&&v.findings.every(f=>f&&reportedPath(f.file)&&Number.isInteger(f.line)&&f.line>=0&&['blocker','major','minor','nit'].includes(f.severity)&&str(f.issue)&&typeof f.suggestion==='string'),'Invalid consult findings');
- requireThat(v.findings.every(f=>(f.ac_ids===undefined||(Array.isArray(f.ac_ids)&&f.ac_ids.length>0&&f.ac_ids.length<=20&&f.ac_ids.every(id=>typeof id==='string'&&/^AC\d+$/.test(id))))&&(f.evidence===undefined||typeof f.evidence==='string')),'Invalid optional finding AC ids or evidence');
+ requireThat(v.findings.every(f=>(f.ac_ids===undefined||(Array.isArray(f.ac_ids)&&f.ac_ids.length>0&&f.ac_ids.length<=20&&f.ac_ids.every(id=>typeof id==='string'&&/^AC\d+$/.test(id))))&&(f.evidence===undefined||typeof f.evidence==='string')&&(f.repro===undefined||typeof f.repro==='string')),'Invalid optional finding AC ids, evidence or repro');
  return v;
 }
 // 반려 근거. LLM 리뷰어는 맞는 코드를 결함으로 판정하는 편향이 있다. redo/alternative는 줄 위치가 있는

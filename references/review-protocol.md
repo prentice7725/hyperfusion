@@ -58,6 +58,8 @@ LLM 리뷰어는 맞는 코드를 결함으로 판정하는 편향이 있다. �
 - adaptive: 기록에 `evidence:false`가 붙고 패킷의 `unsupported_rejections`에 남는다. 근거 없는 반려뿐이면 추천이 비어 있다. 리드는 REDO하거나, 직접 diff를 읽고 `overrule_reason`, `diff_reviewed:true`, `tests_checked`, `changed_scope`를 적어 APPROVE한다(`overruled_reviews`, 뒤집힌 자리는 `lead_filled_seats`). 근거가 있는 반려는 리드 혼자 뒤집지 못한다. 다른 의견이 필요하면 `LEAD_DECISION_REQUIRED`에서 구현자와 이미 판정한 리뷰어를 뺀 모델을 `executors`로 지정하고 `substitution_reason`을 적어 `delegate-review`를 다시 연다(라운드당 위임 리뷰 2회 한도 안). 교체된 반려는 지우지 않고 `superseded:true`로 남는다. 대체 리뷰어가 같은 digest에서 pass하면, 리드가 직접 diff를 읽고 `overrule_reason`, `diff_reviewed:true`, `tests_checked`, `changed_scope`를 적어 APPROVE할 수 있다. 대체 리뷰어도 반려하면 승인할 수 없다.
 - 일꾼이 미완료로 보고해 컨트롤러가 바꾼 반려와 수용 테스트 실패 반려는 그 자체가 근거다.
 - 전체 스위트·통합·크로스플랫폼 결과가 없다는 것은 지적이 아니다. 리뷰어 지시문(`REVIEW_EVIDENCE`, 리뷰와 자문)은 그 결과를 반려 근거로 쓰지도, 일꾼에게 돌리라고 하지도 말라고 한다. 그 결과는 컨트롤러가 `acceptance_commands`로, 나머지는 CI가 맡는다. 코드를 읽어 보일 수 있는 회귀는 여전히 지적이다.
+- 막는 지적(blocker, major)에는 재현(`repro`)을 붙인다. 리뷰어 지시문(`REVIEW_REPRO`, 리뷰와 자문)은 지적을 일으키는 구체적인 입력이나 절차와 기대 결과를, 다음 일꾼이 실패하는 시험으로 옮길 수 있을 만큼 적으라고 한다. 리뷰어는 읽기 전용이라 돌려 보지 못하고 읽은 코드에서 끌어낸다. minor와 nit은 비워 둔다. 리뷰 결과 스키마는 모든 지적에 `repro` 칸을 두고(빈 문자열 가능), 검증은 문자열이면 받는다.
+- 재현은 컨트롤러가 돌리지 않는다. 리뷰어가 쓴 명령은 모델 출력이라 일꾼 샌드박스 밖에서 실행하지 않는다. `@review`와 `@findings`로 넘어가는 지적에는 ` [repro: …]`가 붙고, 그런 항목을 받은 라운드의 일꾼에게만 `WORKER_REPRO` 지시문과 결과의 `repro_results` 칸이 붙는다. 일꾼은 고치기 전에 재현을 시험으로 써서 돌리고, 항목마다 `reproduced`(고치기 전에 실패), `not_reproduced`(고치기 전에 통과, 그 항목은 고치지 않는다), `not_run`(돌리지 못함)을 보고한다. 시험은 남긴다. 셸이 없는 일꾼(허용 규칙 없는 Claude, 헤드리스 agy)은 허용 밖 명령 하나로 결과 없이 끝나므로, 시험을 쓰되 돌리지 않고 `not_run`으로 보고하라는 `WORKER_REPRO_UNRUN`을 받는다. 리드는 재현 스크립트를 직접 쓰지 않고 게이트 묶음의 `repro`와 `repro_results`로 판정한다. 계기: 2026-12-09 large L01 standard에서 리드 토큰의 24%가 리드가 쓴 재현 스크립트였다.
 
 ### 경계값 확인
 

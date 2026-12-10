@@ -20,7 +20,7 @@ const rank=severity=>{const i=SEVERITY_ORDER.indexOf(severity);return i<0?SEVERI
 // The rule the lead applies to a not_converging gate. fusion-state returns it from consult-finish too.
 export const NOT_CONVERGING_RULE='Judge each finding against the success criteria as written. If every item the brief names is met and the findings are further cases it does not name, pass and list them in follow_ups. Send it back only for a named item that is still unmet or a regression, and list those in unmet_stated_items. A finding is not a new case just because its trigger (a platform, a git setting, an encoding) goes unmentioned: if the words of the criterion cover the input (every file, any deletion, each round) and the finding shows ordinary input handled wrong, that named item is unmet. A finding raised in an earlier round too is usually a named item.';
 
-const NOTE='Decide from this packet. Open a file only when a finding has no code excerpt or you need lines outside it; do not list the task directory or parse raw artifacts by hand. The packet is not authoritative: every controller check still applies.';
+const NOTE='Decide from this packet. Open a file only when a finding has no code excerpt or you need lines outside it; do not list the task directory or parse raw artifacts by hand. Do not write probe scripts to confirm a finding: send it back with its repro, and the next worker writes it as a failing test and reports it in repro_results (worker_report shows the last round\'s). The packet is not authoritative: every controller check still applies.';
 
 // Lines around a finding, read only from a file that still matches the reviewed snapshot (sourceLines checks
 // scope, symlinks, size, binary content and the post-N hash). Anything else gets a reason instead of code.
@@ -49,7 +49,7 @@ function findings(root,state,dir) {
   const line=located??o.line;
   const repeats=earlier.filter(e=>e.file&&e.file===o.file&&e.ac_ids.some(id=>o.ac_ids.includes(id))).map(e=>e.round);
   return {id:g.id,reviewer:o.reviewer,severity:o.severity,ac_ids:o.ac_ids,file:o.file,line,
-   issue:clip(o.issue,600),...(o.suggestion?{suggestion:clip(o.suggestion,300)}:{}),...(o.evidence?{evidence:clip(o.evidence,300)}:{}),
+   issue:clip(o.issue,600),...(o.suggestion?{suggestion:clip(o.suggestion,300)}:{}),...(o.repro?{repro:clip(o.repro,400)}:{}),...(o.evidence?{evidence:clip(o.evidence,300)}:{}),
    ...(repeats.length?{earlier_rounds_same_file_and_criterion:[...new Set(repeats)].sort((x,y)=>x-y)}:{}),
    ...excerpt(root,post,scope,o.file,line)};
  });
@@ -60,8 +60,9 @@ function worker(dir,n) {
  const raw=optional(dir,`raw-result-${n}.json`);
  if(!raw)return null;
  const list=(v,k,len)=>Array.isArray(v)?v.filter(x=>typeof x==='string').slice(0,k).map(x=>clip(x,len)):[];
+ const repro=Array.isArray(raw.repro_results)?raw.repro_results.slice(0,12).map(r=>({finding:clip(r?.finding,200),status:r?.status??null,test:clip(r?.test,200)})):[];
  return {status:raw.status??null,needs_lead_decision:raw.needs_lead_decision===true,
-  unresolved:list(raw.unresolved,8,300),risks:list(raw.risks,5,200),summary:clip(raw.summary,400)};
+  unresolved:list(raw.unresolved,8,300),risks:list(raw.risks,5,200),summary:clip(raw.summary,400),...(repro.length?{repro_results:repro}:{})};
 }
 
 function acceptance(state,dir) {
