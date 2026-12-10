@@ -8,7 +8,7 @@
 | begin (PLAN) | 기본 일꾼에게 lease와 dispatch |
 | begin (REDO) | 같은 일꾼·같은 세션. `lead_feedback` 필수 |
 | begin (ALTERNATIVE_REQUIRED) | `executor` 생략 시 배치 순서상 다음 일꾼, 지정 시 그 일꾼. `lead_feedback` 필수. 기존 세션이 있으면 재개 |
-| begin (TAKEOVER_REQUIRED) | `takeover_reason` 필수. 리드가 lease를 받음 |
+| begin (TAKEOVER_REQUIRED) | `takeover_reason` 필수. `executor`(지시형 후보 일꾼)와 수정 목록 `lead_feedback`을 주면 그 일꾼이 리드 테이크오버 예산으로 한 라운드를 돈다(지시형 테이크오버). `executor`를 빼면 리드가 lease를 받음 |
 | finish | token, quiescent:true, 선택 result(생략하면 브리지의 result-N.json) → REVIEW 또는 RECOVERY_REQUIRED. 브리지가 남긴 세션 ID를 묶음 |
 | review | 판정/근거/증거 → 다음 단계. `{"adopt":true}`면 보류된 위임 판정 채택. `lead-gated-adaptive`에서는 이 액션으로 VERIFY에 가지 않는다 |
 | lead-decision | `LEAD_DECISION_REQUIRED`에서 `APPROVE\|REDO\|REDO_SAME_OWNER\|REASSIGN_TO_SONNET\|REASSIGN_OTHER\|ESCALATE\|BLOCK`, rationale, baseline_digest, contract_change. `APPROVE`는 VERIFY까지이고 CLOSE는 verify가 남긴다 |
@@ -34,6 +34,8 @@
 일꾼 begin은 lease와 시도를 쓰기 전에 CLI를 프로브한다. 반환된 `command`/`args`(executor-bridge)를 라운드당 한 번 실행한다. RESULT_READY 후에도 lease는 유지되고, 리드가 정지 확인 후 finish 한다.
 
 예산: Grok 3, Antigravity 3, Sonnet 3, Luna 3, 리드 takeover 1 → 최대 13 변경 라운드. lease 획득 후 중단은 시도를 소모한다. 일꾼 소진 시 순서: 예산 있는 다른 일꾼 → (다른 일꾼이 없으면) 같은 일꾼 → 리드 takeover(허용 시) → BLOCKED.
+
+지시형 테이크오버: 리드가 직접 고치면 턴마다 맥락 전체를 다시 읽어 비싸다(2026-12-09 large L01에서 테이크오버 구간이 리드 토큰의 standard 18%, lean 40%). 그래서 테이크오버 단계의 `next`와 오토파일럿 정지 묶음(`gate.takeover`)은 `directed_candidates`(맡을 수 있는 일꾼, 추천순)와 `recommended`를 싣는다. 리드는 그대로 적용할 수 있을 만큼 구체적인 수정 목록(`{file,line,comment}`)을 쓰고 `begin {executor, takeover_reason, lead_feedback}` 뒤 오토파일럿을 돌린다. 후보는 허용된 회사, 팀 파일에서 빠지지 않음, 설치·실행 가능 조건을 통과한 구현 일꾼이다. 일꾼 예산은 보지 않고, 리드 계열을 위해 남겨 둔 일꾼은 뒤로 간다. 추천 순서는 Grok, Sonnet, Terra, Haiku, Luna, Antigravity다(빠른 A급부터). 이 라운드는 리드 테이크오버 1회분을 쓰고(`attempts.lead`), 일꾼 지시문에 `LEAD_DIRECTED`(목록대로 적용, 재설계·범위 확대 금지, 틀린 항목은 unresolved로 보고)가 붙는다. 상태에는 `implementation_selection.source:'lead-directed'`와 `directed_takeovers`가 남는다. 리뷰와 수용 검사는 일반 일꾼 라운드와 같다. 반려되면 테이크오버 예산이 없으니 BLOCKED로 간다.
 
 스키마 v4가 Opus 리드 구조다. `lead_target_model`은 설정한 Opus 모델 ID(기본 `claude-opus-5-5`), `lead_model:null`은 실제 호스트 모델이 확인되지 않았다는 뜻이다. 테스트: `node --test SKILL/tests/*.test.mjs`. 대역 CLI는 프로세스/프로토콜 동작만 검증한다.
 

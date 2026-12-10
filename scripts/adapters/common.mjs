@@ -68,6 +68,8 @@ export const REVIEW_REPRO='For every blocker or major finding, fill repro with t
 export const REPRO_STATUSES=['reproduced','not_reproduced','not_run'];
 export const WORKER_REPRO='Some lead_feedback items carry [repro: ...]. Before you change code for such an item, write its repro as a test and run it. Report every one in repro_results: finding (the F- id or file:line of the item), status reproduced (the test failed before your change), not_reproduced (it passed before your change; then change no code for that item and say so in summary) or not_run (you could not run it), and test (the test name or command). Keep the test. The lead reads repro_results instead of re-checking the finding.';
 // 셸이 없는 일꾼(허용 규칙 없는 Claude, 헤드리스 agy)은 허용 밖 명령 하나로 결과 없이 끝난다. 시험은 쓰되 돌리지 않게 한다.
+// 지시형 테이크오버 라운드: 일꾼 라운드가 다 쓰인 뒤 리드가 쓴 수정 목록이다. 설계는 리드가 끝냈으니 그대로 적용한다.
+export const LEAD_DIRECTED='This round is a lead-directed takeover: the worker rounds ran out and the lead wrote lead_feedback as an exact fix list. Apply each item as written. Do not redesign, widen scope or change code the list does not name. If an item is wrong, impossible or conflicts with another, apply the rest and report that item in unresolved instead of improvising.';
 export const WORKER_REPRO_UNRUN='Some lead_feedback items carry [repro: ...]. Before you change code for such an item, write its repro as a test, but do not run it in this round; the controller runs the acceptance commands. Report every one in repro_results with status not_run, finding (the F- id or file:line of the item) and test (the test name).';
 // 같은 L01에서 Sol은 "이번 라운드에 전체 스위트·통합·크로스플랫폼 결과가 없다"를 반려 근거로 썼다. 그 결과는 컨트롤러 수용과 CI가 맡는다.
 export const REVIEW_EVIDENCE='Missing whole-suite, integration or cross-platform test results are not a finding and never block: the controller runs brief.acceptance_commands (see context.controller_acceptance) and CI runs the rest. Do not ask the worker to run them. A regression you can show by reading the code is still a finding.';
@@ -153,7 +155,7 @@ export function prompt(brief,lease) {
  ...(policy?{coding_policy:{id:policy.id,sha256:policy.sha256,source:policy.source}}:{}),
  ...(lean?{brief_style:'lean'}:{}),
  result_template:{task_id:brief.task_id,round:brief.round,status:'complete',summary:'Describe actual outcome',files_read:[],files_changed:[],commands_run:[],tests:[],unresolved:[],risks:[],needs_lead_decision:false,recommended_next_action:'review',...(repro?{repro_results:[]}:{})},
- result_rules:IMPLEMENT_RULES,instructions:[...commonOrders,...(lean?LEAN_ORDERS:IMPLEMENT_ORDERS),...(repro?[WORKER_REPRO]:[]),...(brief.acceptance_commands?[ACCEPTANCE]:[]),...policyOrders]});
+ result_rules:IMPLEMENT_RULES,instructions:[...commonOrders,...(plain.lead_directed===true?[LEAD_DIRECTED]:[]),...(lean?LEAN_ORDERS:IMPLEMENT_ORDERS),...(repro?[WORKER_REPRO]:[]),...(brief.acceptance_commands?[ACCEPTANCE]:[]),...policyOrders]});
 }
 
 export function bashRules(brief) {

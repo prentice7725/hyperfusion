@@ -47,7 +47,7 @@ import {resumePacket,inspectionControl} from './resume-packet.mjs';
 import {captureRoundBase,roundDelta} from './round-delta.mjs';
 import {sameFamilyIn,FAMILY_RULES_POLICY} from './review-plan.mjs';
 import {planReview,panelSeats,reviewCoverage,takeAssignment,sameAssignment,samePlan,aggregateVerdicts,initialGrant,sameGrant,assertImplementRound,implementDispatch,makeGrant,explicitImplementation,PAIRED_REVIEW_POLICY} from './review-plan.mjs';
-import {apexMember,specialistMember,reservedMembers,delegableOwners,memberFamilyOf} from './team-roles.mjs';
+import {apexMember,specialistMember,reservedMembers,excludedMembers,delegableOwners,memberFamilyOf} from './team-roles.mjs';
 import {gradeOf,MEMBERS} from './member-registry.mjs';
 import {SANDBOX_REPORT,sandboxFailureFile,WORKER_TEMP_DIR} from './codex-sandbox.mjs';
 import {LIMIT_FAILURE_FILE,limitFailureFile} from './provider-limit.mjs';
@@ -153,6 +153,13 @@ function openControl(root) {
   c.unavailable=()=>Object.fromEntries(c.pool().map(e=>[e,c.installError(e)]).filter(([,message])=>message));
   c.idleWorkers=()=>c.pool().filter(c.canWork);
   // 일꾼이 하나라도 남아 있으면 리드 takeover는 금지.
+  // 지시형 테이크오버(lead-directed takeover)를 맡을 수 있는 일꾼. 예산은 리드의 테이크오버 1회분을 쓰므로 일꾼 예산은 보지 않는다.
+  // 팀 파일에서 뺀 일꾼, 허용되지 않은 회사, 설치나 실행이 안 되는 일꾼은 뺀다. 리드 계열을 위해 남겨 둔 일꾼(reserved)은 뒤로 보낸다.
+  c.directedCandidates=()=>{
+    const conf=c.s.configuration,reserved=reservedMembers(conf);
+    const order=name=>(reserved.includes(name)?100:0)+(DIRECTED_ORDER.indexOf(name)+1||50);
+    return EXECUTORS.filter(n=>vendorAllowed(conf,n)&&!excludedMembers(conf).includes(n)&&!c.installError(n)).sort((x,y)=>order(x)-order(y));
+  };
   c.takeoverOrBlocked=()=>{
     const allowed=c.s.configuration.lead_takeover&&c.budget('lead')&&!c.idleWorkers().length;
     return allowed?'TAKEOVER_REQUIRED':'BLOCKED';
@@ -1149,9 +1156,18 @@ function begin(c,input) {
 
   let owner;
   const adaptive=s.configuration.review?.strategy==='lead-gated-adaptive';
+  // 지시형 테이크오버: 리드는 수정 목록(lead_feedback)만 쓰고, 그 목록을 일꾼이 적용한다. 리드가 직접 고치면 턴마다 맥락 전체를 다시 읽는다
+  // (2026-12-09 large L01: standard는 리드 토큰의 18%, lean은 40%가 테이크오버 구간이었다).
+  let directed=false;
   if(s.phase==='TAKEOVER_REQUIRED'){
-    owner='lead';
     if(typeof input.takeover_reason!=='string'||!input.takeover_reason.trim())throw Error('Takeover requires a recorded reason');
+    if(input.executor===undefined||input.executor==='lead')owner='lead';
+    else{
+      const candidates=c.directedCandidates();
+      if(!candidates.includes(input.executor))throw Error(`DIRECTED_TAKEOVER: ${input.executor} cannot take a directed takeover here; candidates: ${JSON.stringify(candidates)} (omit executor to edit as the lead)`);
+      if(!Array.isArray(input.lead_feedback)&&!['@review','@findings'].includes(input.lead_feedback))throw Error('DIRECTED_TAKEOVER: lead_feedback must be your fix list for the worker');
+      owner=input.executor;directed=true;
+    }
   } else if(s.phase==='ALTERNATIVE_REQUIRED'){
     // 지정이 없으면 배치표에서 방금 반려된 일꾼 다음 순번부터 돌아가며 예산 있는 일꾼을 투입한다.
     // Sol은 배치표에 없다. 승인된 재지시만 명시 이름으로 받는다.
@@ -1219,14 +1235,14 @@ function begin(c,input) {
   }
   const pending=assertImplementRound(s,owner);
   const manual=input.executor===owner||explicitImplementation(s,owner);
-  if(owner!=='lead'&&!pending&&!automaticImplementer(s.configuration,owner)&&!(reservedMembers(s.configuration).includes(owner)&&manual)){
+  if(owner!=='lead'&&!directed&&!pending&&!automaticImplementer(s.configuration,owner)&&!(reservedMembers(s.configuration).includes(owner)&&manual)){
     throw Error('ROLE_GATE: '+owner+' is not an eligible automatic implementer');
   }
   if(pending){
     const recorded=c.optional(`implement-grant-${pending.revision}.json`);
     if(!sameGrant(recorded,pending))throw Error('ROLE_GATE: implement grant does not match the controller record');
   }
-  if(!c.budget(owner))throw Error(owner+' round cap reached');
+  if(!c.budget(directed?'lead':owner))throw Error((directed?'lead takeover':owner)+' round cap reached');
 
   const round=s.iteration+1;
   if(owner!=='lead')assertVendor(s.configuration,owner);
@@ -1235,7 +1251,7 @@ function begin(c,input) {
   const resume=!!(a&&s.sessions[owner]);
   const promptFile=path.join(c.taskdir(),`prompt-${round}.txt`);
   // coding_policy와 brief_style은 작업 설정에서만 온다. 리드 브리프의 같은 키는 덮어쓴다.
-  const brief={...input,repo_root:c.root,round,coding_policy:s.configuration.coding_policy,brief_style:briefStyle(s.configuration.worker_brief,owner),lead_model:s.configuration.lead_model};
+  const brief={...input,repo_root:c.root,round,coding_policy:s.configuration.coding_policy,brief_style:briefStyle(s.configuration.worker_brief,owner),lead_model:s.configuration.lead_model,...(directed?{lead_directed:true}:{})};
   const planned=implementDispatch(s,owner);
 
   // 프로브와 인자 검증은 lease 획득·시도 소모 전에 끝낸다.
@@ -1259,10 +1275,12 @@ function begin(c,input) {
   s.writer=lease;
   s.iteration=round;
   s.owner=owner;
-  s.implementation_selection={executor:owner,source:manual?'explicit':pending?'controller-grant':'automatic',round};
+  s.implementation_selection={executor:owner,source:directed?'lead-directed':manual?'explicit':pending?'controller-grant':'automatic',round};
   if(pending)s.implement_grant={...pending,round};
   if(leadChange)(s.lead_model_changes??=[]).push({round,...leadChange,observed_at:new Date().toISOString()});
-  if(c.apexCounted(owner))s.apex_rounds=(s.apex_rounds??0)+1;else s.attempts[owner]++;
+  if(directed)s.attempts.lead++;
+  else if(c.apexCounted(owner))s.apex_rounds=(s.apex_rounds??0)+1;else s.attempts[owner]++;
+  if(directed)(s.directed_takeovers??=[]).push({round,executor:owner,reason:input.takeover_reason.trim().slice(0,500)});
   if(a){
     s.active_executor=owner;
     if(session)s.sessions[owner]=session;
@@ -2349,6 +2367,9 @@ function grantImplement(c,input) {
 }
 
 const SELF=fileURLToPath(import.meta.url);
+// 지시형 테이크오버 추천 순서: 빠른 A급부터(Grok 약 25초/턴), 느린 A급(Terra), B급 순. 설치·허용·팀 파일 검사를 통과한 일꾼만 남는다.
+const DIRECTED_ORDER=['grok','sonnet','terra','haiku','luna','antigravity'];
+export const DIRECTED_RULE='Write the fix list yourself (lead_feedback: {file,line,comment} items exact enough to apply without design work), then begin with executor set to a directed candidate and takeover_reason, and run autopilot: the worker applies the list on the lead takeover budget and the usual review follows. Omit executor only when no candidate fits; then you edit as the lead.';
 
 // 오토파일럿이 이 작업의 다음 라운드를 이어 갈 수 있는가. 조건은 autopilot.mjs가 시작할 때 확인하는 것과 같다:
 // 수용 명령이 기준 트리에서 red로 확인됐고(preserve 작업은 green-acknowledged), 이번 브리프에 수용 명령이 있고, auto_apply 또는 adaptive.
@@ -2366,6 +2387,11 @@ const AUTOPILOT_AFTER_GATE='After you answer a lead gate, hand the rounds back t
 
 // 지금 단계에서 리드가 칠 다음 명령 한 줄과, 채워 둘 수 있는 입력. 읽기 전용이며 상태를 바꾸지 않는다.
 // 리드는 token이나 digest를 옮겨 적지 않고 비워 둔 칸(<...>)만 채우면 된다. 입력은 표준입력(-)으로 넘긴다.
+// 테이크오버 단계에서 리드에게 보이는 선택지. 지시형이 기본 추천이고, 맡을 일꾼이 없을 때만 리드가 직접 고친다.
+function takeoverOptions(c) {
+  const candidates=c.directedCandidates();
+  return {directed_candidates:candidates,recommended:candidates[0]??'lead',rule:DIRECTED_RULE};
+}
 function nextStep(c) {
   const s=c.s,root=c.root;
   const line=(action,withInput=true)=>`node "${SELF}" ${action} "${root}"${withInput?' -':''}`;
@@ -2397,7 +2423,7 @@ function nextStep(c) {
           :'Red-proven acceptance: autopilot runs begin, the worker, finish and the independent review in one command, then stops at VERIFY or a lead gate.'}}:{}),
       input_from:brief,input_note:redo?'Add lead_feedback to that brief: "@review" forwards the review findings, or write concrete orders ({file,line,comment} allowed).':'Without input, begin uses the init brief as is.',
       ...(s.phase==='ALTERNATIVE_REQUIRED'?{choose:'executor: name a different worker, or omit to let the router pick'}:{}),
-      ...(s.phase==='TAKEOVER_REQUIRED'?{choose:'takeover_reason is required'}:{}),
+      ...(s.phase==='TAKEOVER_REQUIRED'?{choose:'takeover_reason is required',takeover:takeoverOptions(c)}:{}),
       then:auto?'run autopilot (it runs the worker, finish and the review), or run the command in the begin output once, then finish':'run the command in the begin output once, then finish'});}
   case 'EXECUTING':
     if(!s.writer)return step({step:'no writer lease: recover',action:'recover',command_line:line('recover'),input:{quiescent:true,reason:'<why it is safe>'}});
