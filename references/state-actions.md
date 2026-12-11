@@ -9,7 +9,7 @@ Generated from `scripts/state-policy.mjs`. Do not edit the table manually.
 | ALTERNATIVE_REQUIRED | begin, decide, consult, grant-implement, consult-finish, recover, status, report, archive |
 | TAKEOVER_REQUIRED | begin, recover, status, report, archive |
 | EXECUTING | finish, auto-recover, recover, status, report, archive |
-| REVIEW | review, consult, delegate-review, grant-implement, consult-finish, recover, status, report, archive |
+| REVIEW | review, regression, consult, delegate-review, grant-implement, consult-finish, recover, status, report, archive |
 | LEAD_DECISION_REQUIRED | lead-decision, policy-approve, auto-substitute-review, delegate-review, consult-finish, recover, status, report, archive |
 | DECISION_REQUIRED | decide, consult, grant-implement, consult-finish, status, report, archive |
 | VERIFY | verify, regression, delegate-review, consult-finish, status, report, archive |

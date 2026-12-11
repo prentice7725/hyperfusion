@@ -130,7 +130,20 @@ test('VERIFY reuses a passing regression record for the same round and tree',t=>
  assert.deepEqual(art(f,file).selected,[]);
 });
 
-test('autopilot runs the regression check at VERIFY before it hands over to the lead',async t=>{
+test('at REVIEW a regression goes straight back to the worker without a reviewer',t=>{
+ const f=setup(t);
+ f.begin();
+ fs.writeFileSync(path.join(f.root,'a.txt'),'fixed');fs.writeFileSync(path.join(f.root,'lib.mjs'),'export const value=2;\n');
+ f.finish(f.result(['a.txt','lib.mjs']));
+ assert.equal(f.state().phase,'REVIEW');
+ const s=run(f.root,'regression',{});
+ assert.equal(s.phase,'REDO',JSON.stringify(s.last_errors));
+ assert.equal(s.reviews.at(-1).reviewed_by,'controller');
+ assert.equal(s.consults?.length??0,0);
+ assert.equal(s.regression.checked_digest,s.post_digest);
+});
+
+test('autopilot runs the regression check at REVIEW before the reviewer and reuses it at VERIFY',async t=>{
  const f=setup(t);
  const st=f.state();st.configuration.external.available=['grok'];st.routing.candidates=['grok'];
  fs.writeFileSync(path.join(f.control,'state.json'),JSON.stringify(st));
@@ -138,5 +151,7 @@ test('autopilot runs the regression check at VERIFY before it hands over to the 
  const out=await autopilot(f.root);
  assert.equal(out.phase,'VERIFY',JSON.stringify(out));
  assert.equal(f.state().regression.status,'pass');
- assert.ok(read(out.journal_file).events.some(e=>e.action==='regression'));
+ const actions=read(out.journal_file).events.map(e=>e.action);
+ assert.equal(actions.filter(a=>a==='regression').length,1,actions.join(','));
+ assert.ok(actions.indexOf('regression')<actions.indexOf('delegate-review'),actions.join(','));
 });

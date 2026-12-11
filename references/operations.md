@@ -85,7 +85,7 @@ brief에 `acceptance_commands`를 넣으면 컨트롤러가 명령을 직접 실
 
 brief에 `static_commands`와 `static_protect`를 넣으면 컨트롤러가 수용 테스트 앞에서 정적 검사(린트, 타입 검사)를 같은 감독 실행기로 돌린다. 시작 전 트리에서 통과해야 하고, finish에서 실패하면 수용 실패와 함께 한 번의 재지시로 같은 일꾼에게 되돌린다. 기록은 `static-N-finish.json`, 지표는 `static_returns`, `static_ms`, `static_config_changes`다. 보호 설정 파일이 바뀌면 돌리지 않고 리드에게 올린다. 자세한 규칙은 [static-gate.md](static-gate.md).
 
-brief에 `regression_tests`를 넣으면 컨트롤러가 VERIFY 직전에 바뀐 파일에 닿는 기존 시험을 병렬로 돌리고, 실패만 순차로 다시 돌려 HEAD와 비교한다. 리드 토큰은 쓰지 않는다. 오토파일럿은 VERIFY에 닿으면 `regression`을 먼저 부르고, 회귀가 있으면 리드에게 오지 않고 같은 일꾼에게 돌아간다. 기록은 `regression-N-<시각>.json`(선정 파일, 병렬에서 실패했다가 순차로 통과한 `flaky`, 시작 때부터 실패하던 `pre_existing`, `regressions`)이고 `verification.json`의 `regression`에 연결된다. 대형 벤치마크 브리프에는 채점과 같은 `tests/*.test.mjs` 선정이 들어 있다. 프로세스 트리를 검사하는 시험은 병렬로 돌면 서로 흔들 수 있어서(`scripts/run-tests.mjs`) 병렬 결과는 증거로 쓰지 않고 순차 재실행 결과만 쓴다.
+brief에 `regression_tests`를 넣으면 컨트롤러가 위임 리뷰 전(수용 테스트를 처음 통과한 라운드, 앞선 검사가 통과하지 못한 뒤의 라운드, 테이크오버 라운드)과 VERIFY 직전에 바뀐 파일에 닿는 기존 시험을 병렬로 돌리고, 실패만 순차로 다시 돌려 HEAD와 비교한다. 리드 토큰은 쓰지 않는다. 오토파일럿은 VERIFY에 닿으면 `regression`을 먼저 부르고, 회귀가 있으면 리드에게 오지 않고 같은 일꾼에게 돌아간다. 기록은 `regression-N-<시각>.json`(선정 파일, 병렬에서 실패했다가 순차로 통과한 `flaky`, 시작 때부터 실패하던 `pre_existing`, `regressions`)이고 `verification.json`의 `regression`에 연결된다. 대형 벤치마크 브리프에는 채점과 같은 `tests/*.test.mjs` 선정이 들어 있다. 프로세스 트리를 검사하는 시험은 병렬로 돌면 서로 흔들 수 있어서(`scripts/run-tests.mjs`) 병렬 결과는 증거로 쓰지 않고 순차 재실행 결과만 쓴다.
 
 ### AC 추적표와 PR 초안
 
