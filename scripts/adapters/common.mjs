@@ -28,7 +28,11 @@ export function consultSchema(brief) {
  const finding={type:'object',properties:{file:{type:'string'},line:{type:'integer',minimum:0},severity:{type:'string',enum:['blocker','major','minor','nit']},issue:{type:'string'},suggestion:{type:'string'},repro:{type:'string'}},required:['file','line','severity','issue','suggestion','repro'],additionalProperties:false};
  const properties={task_id:{type:'string',const:brief.task_id},consult_id:{type:'string',const:c.id},member:{type:'string',const:c.member},summary:{type:'string'},findings:{type:'array',items:finding},root_cause:{type:'string'},plan:{type:'array',items:{type:'string'}},recommended_verdict:{type:'string',enum:['pass','redo','alternative','decision','none']},confidence:{type:'string',enum:['low','medium','high']}};
  // 위임 리뷰는 판정이 그대로 적용되므로 'none'을 허용하지 않고, 반려 사유 목록을 따로 받는다.
- if(c.mode==='review'){properties.recommended_verdict={type:'string',enum:['pass','redo','alternative','decision']};properties.blocking_criteria={type:'array',items:{type:'string'}};}
+ // 리뷰 지적에는 출처(origin)를 단다. 다시 하는 리뷰에서 컨트롤러가 이전 지적·회귀만 막고 새 지적은 follow-up으로 넘기는 근거다.
+ if(c.mode==='review'){
+  properties.recommended_verdict={type:'string',enum:['pass','redo','alternative','decision']};properties.blocking_criteria={type:'array',items:{type:'string'}};
+  properties.findings={type:'array',items:{...finding,properties:{...finding.properties,origin:{type:'string',enum:FINDING_ORIGINS}},required:[...finding.required,'origin']}};
+ }
  return {type:'object',properties,required:Object.keys(properties),additionalProperties:false};
 }
 export const schemaFor=brief=>brief.consult?consultSchema(brief):resultSchema(brief.task_id,brief.round);
@@ -73,7 +77,11 @@ export const LEAD_DIRECTED='This round is a lead-directed takeover: the worker r
 export const WORKER_REPRO_UNRUN='Some lead_feedback items carry [repro: ...]. Before you change code for such an item, write its repro as a test, but do not run it in this round; the controller runs the acceptance commands. Report every one in repro_results with status not_run, finding (the F- id or file:line of the item) and test (the test name).';
 // 같은 L01에서 Sol은 "이번 라운드에 전체 스위트·통합·크로스플랫폼 결과가 없다"를 반려 근거로 썼다. 그 결과는 컨트롤러 수용과 CI가 맡는다.
 export const REVIEW_EVIDENCE='Missing whole-suite, integration or cross-platform test results are not a finding and never block: the controller runs brief.acceptance_commands (see context.controller_acceptance) and CI runs the rest. Do not ask the worker to run them. A regression you can show by reading the code is still a finding.';
-export const REVIEW_SCOPE='Report only defects this change introduces, all of them in this review, most severe first. A case no real use reaches (a hypothetical input, an ordering the design rules out) is a minor finding, never a blocker or major, unless it loses data, breaks security or cannot recover. Defects that were there before this change get one minor finding in total and do not block. When context.recent_reviews shows an earlier rejection, recheck what was rejected and what the fix touched; do not reopen what an earlier review accepted, and name a blocker or major that was missed earlier as missed earlier.';
+export const REVIEW_SCOPE='Report only defects this change introduces, all of them in this review, most severe first. A case no real use reaches (a hypothetical input, an ordering the design rules out) is a minor finding, never a blocker or major, unless it loses data, breaks security or cannot recover. Defects that were there before this change get one minor finding in total and do not block. When context.recent_reviews shows an earlier rejection, recheck what was rejected and what the fix touched; do not reopen what an earlier review accepted, and mark a blocker or major that was missed earlier with origin new.';
+// 2026-12-11 large L01·L02(3b27638): Sol이 라운드마다 앞선 리뷰가 이미 읽은 코드에서 새 blocker를 찾아, 일꾼 예산과 지시형 테이크오버를
+// 다 쓰고도 둘 다 BLOCKED로 끝났다(숨김 시험은 둘 다 통과). 다시 하는 리뷰는 이전 지적과 이번 변경이 깨뜨린 것만 막는다.
+export const FINDING_ORIGINS=['earlier','regression','new'];
+export const REVIEW_ORIGIN='Set origin on every finding. On the first review of a task every finding is new and blocks by its severity as usual. When context.earlier_findings is present, this is a re-review after a rejection: earlier means an item in earlier_findings that is still not fixed, also when the fix is partial or the code moved; regression means this round\'s edit broke something, either behaviour that worked before or code this round added or rewrote; new means anything else, such as a defect in code the earlier review already read and did not report. On a re-review only earlier and regression findings block. Report new findings at their real severity, but when no earlier or regression blocker or major remains, give pass: the controller records the new findings as follow-ups.';
 // 경계와 계약: 두 지시문 무게(standard, lean)가 같은 문장을 쓴다.
 const LEAD_FEEDBACK='If lead_feedback is present, every item in it is a blocking order from the lead. Items with file/line point at the exact spot. Address each one; ignoring any of them fails the round.';
 const WRITE_LIMITS='Do not commit, stage, push, deploy, delegate, touch .fusion or .git, or edit outside scope.paths.';
@@ -112,6 +120,7 @@ const CONSULT_ORDERS={
   'context.last_result deliberately withholds the worker\'s own summary, test claims and risk notes (see claims_withheld), and recent_reviews carries only earlier blocking criteria. Judge from the code and context.controller_acceptance, not from anyone\'s conclusion.',
   'When context.acceptance_tests is present, those protected tests decide acceptance and were written by the lead before the worker started. Check them against the objective and every success criterion: a criterion no test exercises, a tautological assertion, or a test that passes for the wrong reason is a finding at the test file and line. The worker cannot change a protected test, so report it with verdict decision instead of redo.',
   REVIEW_SCOPE,
+  REVIEW_ORIGIN,
   REVIEW_EVIDENCE,
   REVIEW_REPRO,
   'For anything but pass, blocking_criteria must list each unmet criterion id (e.g. AC2) or a short concrete defect. Every finding needs file and line so the next worker can act without the lead re-reading the diff.',

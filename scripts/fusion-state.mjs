@@ -604,6 +604,7 @@ function consult(c,input) {
     ...(mode==='review'&&acceptanceTests?{acceptance_tests:acceptanceTests}:{}),
     recent_reviews:s.reviews.slice(-3).map(r=>mode==='review'?{owner:r.owner,round:r.round,blocking_criteria:r.blocking_criteria}
       :{owner:r.owner,round:r.round,verdict:r.verdict,blocking_criteria:r.blocking_criteria,rationale:r.rationale}),
+    ...(mode==='review'&&earlierFindings(s)?{earlier_findings:earlierFindings(s)}:{}),
     ...contractCorrections(c,n)
   };
 
@@ -1010,6 +1011,27 @@ function settleShadowRecord(c,id,actual,by) {
     actual,decided_by:by,matched:passOf(proposal.proposed)===passOf(actual),at:new Date().toISOString()});
 }
 
+// 다시 하는 리뷰의 기준: 이번 라운드 전에 blocker·major 지적과 함께 반려된 마지막 리뷰의 그 지적들. 리뷰어가 지적마다
+// origin(earlier·regression·new)을 가르는 데 쓴다. 컨트롤러 반려(수용·정적·회귀)는 지적이 없으므로 기준이 되지 않는다.
+const blockingSeverity=f=>['blocker','major'].includes(f?.severity);
+export function earlierFindings(s) {
+  const last=(s.reviews??[]).findLast(r=>r.round<s.iteration&&r.verdict!=='pass'&&(r.findings??[]).some(blockingSeverity));
+  if(!last)return null;
+  return {round:last.round,reviewed_by:last.reviewed_by,
+    findings:last.findings.filter(blockingSeverity).slice(0,16).map(f=>({file:f.file,line:f.line,severity:f.severity,issue:String(f.issue??'').slice(0,400)}))};
+}
+// 다시 하는 리뷰에서 남은 blocker·major가 모두 new(앞선 리뷰가 이미 읽은 코드에서 새로 찾은 것)이고 수용 테스트가 이 트리에서
+// 통과했으면, 반려를 pass로 바꾸고 그 지적을 follow_ups로 남긴다. origin이 없는 지적은 막는 쪽(earlier)으로 본다.
+// 2026-12-11 large L01·L02: 리뷰가 라운드마다 새 blocker를 내 일꾼 예산과 테이크오버를 다 쓰고 BLOCKED로 끝났다.
+function convergedRejection(s,verdict,findings) {
+  if(!['redo','alternative'].includes(verdict)||!earlierFindings(s))return null;
+  const blocking=(findings??[]).filter(blockingSeverity);
+  if(!blocking.length||blocking.some(f=>f.origin!=='new'))return null;
+  const acc=s.acceptance;
+  if(acc?.round!==s.iteration||acc.status!=='pass'||acc.quiescent!==true||acc.tree_digest!==s.post_digest)return null;
+  return {follow_ups:blocking.slice(0,20).map(f=>`${f.file}:${f.line} [${f.severity}] ${String(f.issue).trim()}`.slice(0,500)),new_findings:blocking.length};
+}
+
 // 위임 리뷰어의 결과를 판정으로 바꿔 적용한다.
 function applyDelegatedReview(c,open,member,result) {
   const s=c.s;
@@ -1021,6 +1043,8 @@ function applyDelegatedReview(c,open,member,result) {
   const raw=read(path.join(c.taskdir(),`raw-result-${s.iteration}.json`));
   let verdict=result.recommended_verdict;
   let blocking=result.blocking_criteria;
+  const converged=convergedRejection(s,verdict,result.findings);
+  if(converged){verdict='pass';blocking=[];}
   // 일꾼이 미완료라고 보고한 라운드는 리뷰어가 pass를 줘도 통과시킬 수 없다(환경만 막힌 blocked는 approvableResult가 따로 본다).
   if(verdict==='pass'&&!approvableResult(s,raw)){
     verdict='redo';
@@ -1030,7 +1054,10 @@ function applyDelegatedReview(c,open,member,result) {
   const delegated={
     verdict,rationale:result.summary,blocking_criteria:blocking,
     commands_run:['delegated read-only review by '+member.executor],independent_diff_review:true,
-    reviewed_by:member.executor,consult_id:open.id,confidence:result.confidence,findings:result.findings
+    reviewed_by:member.executor,consult_id:open.id,confidence:result.confidence,findings:result.findings,
+    ...(converged&&verdict==='pass'?{follow_ups:converged.follow_ups,
+      converged:{reviewer_verdict:result.recommended_verdict,reviewer_blocking:result.blocking_criteria,new_findings:converged.new_findings,
+        rule:'re-review: only earlier and regression findings block; acceptance passed on this tree, so the new findings became follow_ups'}}:{})
   };
   // 위험 경로를 건드린 라운드의 pass는 auto_apply여도 리드가 직접 확인한다.
   const risk=roundRisk(c);
@@ -1672,7 +1699,7 @@ function regressionRun(c,brief,reference,{trust=false,known=null}={}) {
     }
   }
   c.art(`${name}.json`,record);
-  s.regression={round:n,status:record.status,file:`${name}.json`,tree_digest:record.tree_digest??null,regressions:(record.regressions??[]).length};
+  s.regression={round:n,status:record.status,file:`${name}.json`,tree_digest:record.tree_digest??null,checked_digest:before.digest,regressions:(record.regressions??[]).length};
   return record;
 }
 function regressionRedo(record) {
@@ -1683,13 +1710,15 @@ function regressionRedo(record) {
 }
 const regressionCurrent=(s,digest)=>s.regression?.round===s.iteration&&s.regression.status==='pass'&&s.regression.tree_digest===digest;
 // VERIFY에서 회귀 검사를 돌린다. 이미 이 라운드·트리에서 통과했으면 다시 돌리지 않는다. 돌려보내면 applyReview 결과를, 아니면 null을 낸다.
-function regressionGate(c,brief,input,now) {
+// REVIEW에서 미리 돌릴 때(atReview)는 돌리지 못한 경우(skipped·error)에 멈추지 않고 리뷰로 넘어간다. VERIFY가 다시 요구한다.
+function regressionGate(c,brief,input,now,{atReview=false}={}) {
   const s=c.s;
   if(!brief.regression_tests||regressionCurrent(s,now.digest))return null;
   const prev=s.acceptance?.round===s.iteration?s.acceptance:null;
   const reference=(prev?.ignored_after?c.optional(prev.ignored_after):null)??c.optional(`ignored-base-${s.iteration}.json`);
   const record=regressionRun(c,brief,reference,{trust:input.acceptance_trust_ignored===true,known:now});
   if(acceptanceHalt(c,record))return s;
+  if(atReview&&['skipped','error'].includes(record.status)){c.save();return null;}
   if(record.status==='skipped'){c.save();throw Error(`REGRESSION_NOT_RUN: ${record.reason}. Changed: ${record.ignored_changes.join(', ')}`);}
   if(record.status==='error'){c.save();throw Error(`REGRESSION_UNAVAILABLE: ${record.reason}; see ${s.regression.file}`);}
   if(record.status==='fail'){
@@ -1699,15 +1728,27 @@ function regressionGate(c,brief,input,now) {
   c.save();
   return null;
 }
+// 리뷰 전에 회귀 검사를 미리 돌릴 라운드인가: 수용 테스트를 처음 통과한 라운드(아직 회귀 기록이 없다), 앞선 검사가 통과하지 못한
+// 뒤의 라운드, 테이크오버 라운드. 매 라운드 돌리면 라운드마다 15~25분이 더 든다. 이 트리를 이미 검사했으면 다시 돌리지 않는다.
+// 2026-12-11 large L01·L02: VERIFY에서만 돌아서, 리뷰 반려가 이어져 VERIFY에 닿지 못한 두 작업에서 한 번도 돌지 않았다(L01은 회귀 3개).
+export function regressionDueAtReview(s,brief) {
+  if(s.phase!=='REVIEW'||!brief?.regression_tests)return false;
+  const r=s.regression;
+  if(r?.round===s.iteration&&r.checked_digest===s.post_digest)return false;
+  const takeover=s.owner==='lead'||(s.directed_takeovers??[]).some(t=>t.round===s.iteration);
+  return !r||r.status!=='pass'||takeover;
+}
 // 오토파일럿이 VERIFY에 닿으면 리드를 부르기 전에 이 명령으로 회귀 검사를 먼저 돌린다(리드 토큰을 쓰지 않는다).
+// REVIEW에서는 regressionDueAtReview인 라운드에 위임 리뷰보다 먼저 돌린다. 회귀가 있으면 리뷰어를 쓰지 않고 바로 돌려보낸다.
 function regression(c,input) {
   const s=c.s;
-  if(s.phase!=='VERIFY')throw Error('Invalid phase '+s.phase+' for regression');
+  if(!['REVIEW','VERIFY'].includes(s.phase))throw Error('Invalid phase '+s.phase+' for regression');
+  if(s.phase==='REVIEW'&&(s.open_consult||s.pending_review))throw Error('A review is already open or pending for this round; settle it first');
   const brief=read(path.join(c.taskdir(),`brief-${s.iteration}.json`));
   if(!brief.regression_tests)throw Error('This task has no regression_tests');
   const now=snapshot(c.root);
   if(now.digest!==s.post_digest){s.phase='RECOVERY_REQUIRED';c.save();throw Error('Tree drift during the regression check');}
-  return regressionGate(c,brief,input,now)??s;
+  return regressionGate(c,brief,input,now,{atReview:s.phase==='REVIEW'})??s;
 }
 
 // 직전 라운드가 같은 일꾼의 failed 결과를 컨트롤러가 되돌린 라운드였는지. failed 자동 반려는 연속 한 번까지다.

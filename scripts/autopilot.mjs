@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import {run} from './fusion-state.mjs';
+import {run,regressionDueAtReview} from './fusion-state.mjs';
 import {execute,consult,recheckConsult} from './executor-bridge.mjs';
 import {read,repo,atomic,snapshot} from './artifact.mjs';
 import {ignoredManifest,ignoredChanges} from './acceptance.mjs';
@@ -173,6 +173,8 @@ export async function autopilot(root,{max_steps=64,signal,recheck={}}={}) {
      if(s.acceptance.tree_digest!==snapshot(root).digest||!ignored||ignoredChanges(ignored,ignoredManifest(root,brief.acceptance_artifacts)).length)
       throw failure('AUTOPILOT_ACCEPTANCE_UNVERIFIED','The tree or ignored inputs changed after acceptance; the lead must inspect them');
      if(incomplete)throw incomplete;
+     // 수용 테스트를 처음 통과한 라운드와 테이크오버 라운드는 리뷰어보다 회귀 검사를 먼저 돌린다(회귀면 리뷰어 없이 REDO).
+     if(regressionDueAtReview(s,brief)){settle('regression',{});continue;}
      await runReview(settle('delegate-review',{}));continue;
     }
     throw failure('INVALID_PHASE','Autopilot cannot advance '+s.phase);
