@@ -1,3 +1,4 @@
+import {checkRegressionTests} from './regression-check.mjs';
 import {validChangeProfile} from './change-report.mjs';
 import {checkPrior} from './memory-policy.mjs';
 import {checkBashRules} from './bash-policy.mjs';
@@ -72,6 +73,9 @@ export function brief(v) {
  requireThat(v.static_commands===undefined||v.static_protect!==undefined,'static_commands need static_protect: list the config files (for example eslint.config.js, tsconfig.json) the worker must not change, so it cannot pass by turning rules off');
  const overlap=v.static_protect?scopeOverlap(v.scope.paths,v.static_protect):[];
  requireThat(!overlap.length,`static_protect overlaps scope.paths (${overlap.slice(0,3).join('; ')}); protected config must stay outside the worker's scope (a task that edits the config does not list it in static_protect)`);
+ // 회귀 검사(regression-check.mjs): VERIFY 직전에 컨트롤러가 바뀐 파일에 닿는 기존 시험을 돌린다. 명령에는 {file} 자리가 하나 있어야 한다.
+ requireThat(checkRegressionTests(v.regression_tests),'Invalid regression_tests: {files:[1-5 repository-relative globs], command:"single line with exactly one {file}", concurrency?:1-8, file_timeout_ms?:1000-600000, timeout_ms?:60000-3600000}');
+ requireThat(v.regression_tests===undefined||v.acceptance_commands!==undefined,'regression_tests need acceptance_commands');
  // 보존(preserve) 검증: 수정 전에도 통과하는 명령(리팩터링)에서, 보호 경로의 파일이 바뀌지 않았음을 컨트롤러가 증거로 삼는다.
  requireThat(v.verification===undefined||(v.verification&&typeof v.verification==='object'&&!Array.isArray(v.verification)
     &&Object.keys(v.verification).every(k=>['kind','protect'].includes(k))&&['preserve','red-first'].includes(v.verification.kind)

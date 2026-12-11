@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fixture} from './support.mjs';
-import {run,DIRECTED_RULE} from '../scripts/fusion-state.mjs';
+import {run,DIRECTED_RULE,shellAccess} from '../scripts/fusion-state.mjs';
 import {autopilot} from '../scripts/autopilot.mjs';
 import {read} from '../scripts/artifact.mjs';
 import {prompt,LEAD_DIRECTED} from '../scripts/adapters/common.mjs';
@@ -39,11 +39,22 @@ const exhausted=async t=>{
 };
 const order={takeover_reason:'grok rounds ran out; one exact fix remains',lead_feedback:[{file:'a.txt',line:1,comment:'replace the content with fixed'}]};
 
+// 2026-12-10 large L02: the lead read exhausted worker budgets as ruling out Grok and Terra, picked Sonnet to run one
+// failing test, and Sonnet had no shell without executor_bash_rules, so two rounds were lost.
+test('directed candidates show shell access by CLI, and the rule says worker budgets do not rule them out',()=>{
+ assert.deepEqual(['grok','terra','luna','sol','sonnet','haiku','antigravity'].map(shellAccess),['own','own','own','own','rules','rules','none']);
+ assert.match(DIRECTED_RULE,/Worker round budgets do not limit a directed takeover/);
+ assert.match(DIRECTED_RULE,/pick an own candidate or pass executor_bash_rules/);
+});
+
 test('a takeover stop lists directed candidates, and a directed worker round runs on the lead budget through review',async t=>{
  const {f,out}=await exhausted(t);
  assert.ok(out.gate.takeover.directed_candidates.includes('grok'),JSON.stringify(out.gate.takeover));
  assert.equal(out.gate.takeover.recommended,out.gate.takeover.directed_candidates[0]);
  assert.equal(out.gate.takeover.rule,DIRECTED_RULE);
+ // Every candidate shows its shell, so the lead does not hand a test run to a worker that cannot run commands.
+ assert.deepEqual(Object.keys(out.gate.takeover.shell),out.gate.takeover.directed_candidates);
+ assert.equal(out.gate.takeover.shell.grok,'own');
  assert.equal(run(f.root,'next').takeover.recommended,out.gate.takeover.recommended);
 
  f.mode('edit');

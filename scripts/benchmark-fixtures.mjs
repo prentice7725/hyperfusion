@@ -107,7 +107,9 @@ export function prepareHistoryFixture(caseId,target,{source:given,cases=LARGE_CA
  const initial_tree=commitFixture(root,caseId);
  const brief={task_id:caseId,objective:task.objective,scope:{paths:task.editable},constraints:['Keep canonical acceptance fixtures unchanged','Do not modify anything under tests/'],
   success_criteria:task.criteria,allowed_actions:['read','edit','test'],task_kind:task.kind,difficulty:task.difficulty,
-  acceptance_commands:[task.acceptance_command],acceptance_timeout_ms:timeout,acceptance_artifacts:['.build/**']};
+  acceptance_commands:[task.acceptance_command],acceptance_timeout_ms:timeout,acceptance_artifacts:['.build/**'],
+  // 컨트롤러 회귀 검사. 채점의 회귀 판정(benchmark-quality.mjs)과 같은 시험 선정·명령이다. 일꾼은 전체 스위트를 돌리지 않는다(FULL_SUITE).
+  regression_tests:{files:['tests/*.test.mjs'],command:'node --test --test-reporter=tap {file}'}};
  ensureControl(root);atomic(controlPath(root,'benchmark-fixture.json'),{...manifest,initial_tree});
  const brief_file=controlPath(root,'benchmark-brief.json');atomic(brief_file,brief);
  const [bin,...args]=task.acceptance_command.split(' ');

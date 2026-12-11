@@ -17,6 +17,11 @@ import {gatePacket} from './gate-packet.mjs';
 const proofText=q=>q?`${q.reason}${q.remaining?.length?`; remaining ${JSON.stringify(q.remaining.slice(0,5))}`:''}${q.checks?`; checks ${q.checks}`:''}`:'missing evidence';
 const STOPS=new Set(['VERIFY','LEAD_DECISION_REQUIRED','DECISION_REQUIRED','BLOCKED','TAKEOVER_REQUIRED','RECOVERY_REQUIRED','CLOSE','ARCHIVED']);
 const failure=(code,message)=>Object.assign(Error(message),{code});
+// 이 라운드의 브리프에 회귀 검사가 있고, 지금 트리에 대한 통과 기록이 아직 없는가.
+const regressionPending=(root,s)=>{
+ const brief=read(controlPath(root,'tasks',s.task_id,`brief-${s.iteration}.json`));
+ return Boolean(brief?.regression_tests)&&!(s.regression?.round===s.iteration&&s.regression.status==='pass'&&s.regression.tree_digest===s.post_digest);
+};
 // 리드가 읽고 판정해야 하는 정지. 여기서 멈추면 판정에 필요한 지적·코드 줄·일꾼 보고·수용 결과를 한 묶음(gate)으로 싣는다.
 // 2026-12-09 large L01: 묶음이 없어 리드가 정지마다 6~14턴을 작업 폴더 탐색과 JSON·소스 읽기에 썼다(리드 토큰의 87~93%).
 const GATE_STOPS=new Set(['AUTOPILOT_PENDING_REVIEW','AUTOPILOT_WORKER_INCOMPLETE','AUTOPILOT_ACCEPTANCE_UNVERIFIED','LEAD_DECISION_REQUIRED','DECISION_REQUIRED','TAKEOVER_REQUIRED','BLOCKED']);
@@ -101,6 +106,9 @@ export async function autopilot(root,{max_steps=64,signal,recheck={}}={}) {
      catch(e){if(e.code==='POLICY_NOT_ELIGIBLE')return stop('LEAD_DECISION_REQUIRED',e);throw e;}
      continue;
     }
+    // 회귀 검사(regression_tests)는 리드를 부르기 전에 컨트롤러가 먼저 돌린다. 회귀가 있으면 일꾼에게 돌아가고(REDO), 통과하면 VERIFY에 남는다.
+    // 2026-12-10 large L02: 리드가 수용 명령만 보고 닫아 기존 시험 두 개가 깨진 채로 CLOSE됐다.
+    if(s.phase==='VERIFY'&&regressionPending(root,s)){settle('regression',{});continue;}
     if(s.delegation&&s.phase==='VERIFY'&&s.lead_decision?.authority?.source==='delegated-policy'&&s.lead_decision.round===s.iteration){
      settle('verify',{acceptance_satisfied:true});continue;
     }
