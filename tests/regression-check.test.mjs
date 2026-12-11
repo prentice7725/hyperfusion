@@ -9,7 +9,7 @@ import {run} from '../scripts/fusion-state.mjs';
 import {autopilot} from '../scripts/autopilot.mjs';
 import {read} from '../scripts/artifact.mjs';
 import * as contract from '../scripts/contracts.mjs';
-import {checkRegressionTests,selectRegressionTests,runRegression,classify,regressionFeedback} from '../scripts/regression-check.mjs';
+import {checkRegressionTests,selectRegressionTests,runRegression,classify,regressionFeedback,rankAffectedTests,affectedTests} from '../scripts/regression-check.mjs';
 
 // 2026-12-10 large L02: workers stay off the full suite (#153) and the benchmark has no CI, so two existing tests broke
 // and the task still closed. The controller now runs the existing tests that reach the changed files before VERIFY.
@@ -33,6 +33,8 @@ test('regression_tests takes globs and one {file} command, and needs acceptance 
  assert.equal(checkRegressionTests({...spec,files:['../x/*.mjs']}),false);
  assert.equal(checkRegressionTests({...spec,concurrency:9}),false);
  assert.equal(checkRegressionTests({...spec,extra:1}),false);
+ assert.equal(checkRegressionTests({...spec,budget_ms:600000}),true);
+ assert.equal(checkRegressionTests({...spec,budget_ms:1000}),false);
  const b={task_id:'T',objective:'o',scope:{paths:['src']},constraints:[],success_criteria:['AC1'],allowed_actions:['edit']};
  assert.throws(()=>contract.brief({...b,regression_tests:spec}),/regression_tests need acceptance_commands/);
  assert.throws(()=>contract.brief({...b,acceptance_commands:['x'],regression_tests:{files:[]}}),/Invalid regression_tests/);
@@ -50,6 +52,48 @@ test('only tests that reach a changed file through imports are selected, minus t
  const picked=selectRegressionTests(r.root,spec,{changed:['src/a.mjs'],acceptanceCommands:['node --test tests/accept.test.mjs']});
  assert.deepEqual(picked.files,['tests/a.test.mjs']);
  assert.equal(picked.candidates,2);
+});
+
+// 2026-12-11 large L01 (main 3b6ef2e): a change to fusion-state.mjs reached 57 of 63 test files, every pre-review check hit the
+// 45-minute hard limit with no result, and the forced kill left processes that sent two rounds to RECOVERY_REQUIRED.
+test('tests run nearest first: same-name tests, then import distance, then name',()=>{
+ const tree=new Map([
+  ['scripts/core.mjs',"export const x=1;\n"],
+  ['scripts/mid.mjs',"import {x} from './core.mjs';export const y=x;\n"],
+  ['tests/a-far.test.mjs',"import {y} from '../scripts/mid.mjs';\n"],
+  ['tests/b-near.test.mjs',"import {x} from '../scripts/core.mjs';\n"],
+  ['tests/core.test.mjs',"import {y} from '../scripts/mid.mjs';\n"],
+  ['tests/unrelated.test.mjs',"import fs from 'node:fs';\n"],
+ ]);
+ assert.deepEqual(rankAffectedTests(tree,['scripts/core.mjs']),['tests/core.test.mjs','tests/b-near.test.mjs','tests/a-far.test.mjs']);
+ assert.deepEqual(affectedTests(tree,['scripts/core.mjs']),['tests/a-far.test.mjs','tests/b-near.test.mjs','tests/core.test.mjs']);
+ assert.deepEqual(rankAffectedTests(tree,['README.md']),[]);
+});
+
+test('past the time budget no new file starts; the record says which files did not run and counts no regression for them',async t=>{
+ const r=repo(t);
+ for(const name of ['a','b','c'])r.write(`tests/${name}.test.mjs`,testFile(`test('${name}',()=>assert.ok(true));`));
+ r.commit();
+ const files=['tests/a.test.mjs','tests/b.test.mjs','tests/c.test.mjs'];
+ const record=await runRegression({root:r.root,files,command:COMMAND,concurrency:1,budget_ms:1});
+ assert.equal(record.status,'pass',JSON.stringify(record));
+ assert.equal(record.coverage,'partial');
+ assert.equal(record.ran,1);
+ assert.deepEqual(record.not_run,['tests/b.test.mjs','tests/c.test.mjs']);
+ assert.equal(record.not_run_count,2);
+ const full=await runRegression({root:r.root,files,command:COMMAND,concurrency:3});
+ assert.equal(full.coverage,'full');assert.equal(full.ran,3);assert.deepEqual(full.not_run,[]);
+});
+
+test('a failure the budget leaves no time to confirm is unconfirmed, not a regression',async t=>{
+ const r=repo(t);
+ r.write('tests/x.test.mjs',testFile("test('x',()=>assert.ok(true));"));r.write('tests/y.test.mjs',testFile("test('y',()=>assert.ok(true));"));
+ r.commit();
+ r.write('tests/x.test.mjs',testFile("test('x',()=>assert.ok(false));"));r.write('tests/y.test.mjs',testFile("test('y',()=>assert.ok(false));"));
+ const record=await runRegression({root:r.root,files:['tests/x.test.mjs','tests/y.test.mjs'],command:COMMAND,concurrency:2,budget_ms:1});
+ assert.equal(record.coverage,'partial');
+ assert.deepEqual(record.regressions.map(x=>x.file),['tests/x.test.mjs']);
+ assert.deepEqual(record.unconfirmed,['tests/y.test.mjs']);
 });
 
 test('a parallel failure is rerun alone, and only tests that passed on HEAD count as regressions',async t=>{
