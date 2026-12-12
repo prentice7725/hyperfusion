@@ -4,7 +4,7 @@ Generated from `scripts/state-policy.mjs`. Do not edit the table manually.
 
 | Phase | Allowed actions |
 |---|---|
-| PLAN | begin, consult, grant-implement, consult-finish, recover, status, report, archive |
+| PLAN | begin, design, consult, grant-implement, consult-finish, recover, status, report, archive |
 | REDO | begin, decide, consult, grant-implement, consult-finish, recover, status, report, archive |
 | ALTERNATIVE_REQUIRED | begin, decide, consult, grant-implement, consult-finish, recover, status, report, archive |
 | TAKEOVER_REQUIRED | begin, recover, status, report, archive |
