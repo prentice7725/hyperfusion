@@ -205,7 +205,8 @@ export function assertImplementRound(state,owner) {
 
 // 실행 직전과 검증이 같은 강도와 sandbox를 다시 만들게 한다. 승인 없는 Sol은 여기서 쓰기가 되지 않는다.
 export function implementDispatch(state,owner) {
- const options=taskExecutorOptions(state.configuration,owner,state.routing?.difficulty);
+ // 리드 설계가 기록된 작업이면 낮은 구현 강도(design-packet.mjs DESIGNED_EFFORT). 브리지 검증도 같은 state로 같은 값을 만든다.
+ const options=taskExecutorOptions(state.configuration,owner,state.routing?.difficulty,{designed:!!state.design});
  const grant=state.implement_grant;
  const adaptive=state.configuration?.review?.strategy==='lead-gated-adaptive';
  const round=state.iteration??0;

@@ -9,6 +9,7 @@ import {instructionInventory} from '../instruction-inventory.mjs';
 import {codingPolicy} from '../coding-policy.mjs';
 import {displayModel} from '../model-registry.mjs';
 import {assertNotSuspended,cliOf} from '../worker-pacing.mjs';
+import {WORKER_DESIGN,REVIEW_DESIGN} from '../design-packet.mjs';
 
 // 외부 일꾼(Grok, Antigravity)이 공통으로 따르는 결과 계약과 지시문.
 export function resultSchema(task_id,round) {
@@ -152,7 +153,7 @@ export function prompt(brief,lease) {
   const {lead_model:_,...shown}=brief,c=brief.consult;
   return JSON.stringify({protocol:PROTOCOL+'/consult',package_version:VERSION,...communication,lead,worker:lease.owner,brief:shown,
    result_template:{task_id:brief.task_id,consult_id:c.id,member:c.member,summary:'Describe what you checked and concluded',findings:[],root_cause:'',plan:[],recommended_verdict:c.mode==='review'?'redo':'none',confidence:'low',...(c.mode==='review'?{blocking_criteria:[]}:{})},
-   result_rules:CONSULT_RULES,instructions:[...commonOrders,...CONSULT_ORDERS[c.mode],...readOnlyOrders(lease.owner),PRIOR]});
+   result_rules:CONSULT_RULES,instructions:[...commonOrders,...CONSULT_ORDERS[c.mode],...(c.mode==='review'&&c.context?.design?[REVIEW_DESIGN]:[]),...readOnlyOrders(lease.owner),PRIOR]});
  }
  // 코딩 정책은 구현 라운드에만 붙인다. 브리프의 범위·성공 기준·결과 형식이 정책보다 우선한다.
  // brief_style도 작업 설정에서만 오고(fusion-state의 begin), 지시문의 brief에는 싣지 않는다.
@@ -164,7 +165,7 @@ export function prompt(brief,lease) {
  ...(policy?{coding_policy:{id:policy.id,sha256:policy.sha256,source:policy.source}}:{}),
  ...(lean?{brief_style:'lean'}:{}),
  result_template:{task_id:brief.task_id,round:brief.round,status:'complete',summary:'Describe actual outcome',files_read:[],files_changed:[],commands_run:[],tests:[],unresolved:[],risks:[],needs_lead_decision:false,recommended_next_action:'review',...(repro?{repro_results:[]}:{})},
- result_rules:IMPLEMENT_RULES,instructions:[...commonOrders,...(plain.lead_directed===true?[LEAD_DIRECTED]:[]),...(lean?LEAN_ORDERS:IMPLEMENT_ORDERS),...(repro?[WORKER_REPRO]:[]),...(brief.acceptance_commands?[ACCEPTANCE]:[]),...policyOrders]});
+ result_rules:IMPLEMENT_RULES,instructions:[...commonOrders,...(plain.lead_directed===true?[LEAD_DIRECTED]:[]),...(lean?LEAN_ORDERS:IMPLEMENT_ORDERS),...(plain.design?[WORKER_DESIGN]:[]),...(repro?[WORKER_REPRO]:[]),...(brief.acceptance_commands?[ACCEPTANCE]:[]),...policyOrders]});
 }
 
 export function bashRules(brief) {

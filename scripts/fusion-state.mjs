@@ -55,6 +55,7 @@ import {LIMIT_FAILURE_FILE,limitFailureFile} from './provider-limit.mjs';
 import {independent,memberEligible} from './model-registry.mjs';
 import {suspension,suspensionMessage,seatAllowed,seatRefusal} from './worker-pacing.mjs';
 import {briefStyle} from './worker-brief.mjs';
+import {validDesign,designDigest,designItemOf,DESIGN_DIFFICULTIES} from './design-packet.mjs';
 
 const BRIDGE=fileURLToPath(new URL('./executor-bridge.mjs',import.meta.url));
 // 상담 위원에게 직접 넣어 주는 diff의 최대 길이. 12,000자로는 리뷰어가 변경 대부분을 보지 못했다.
@@ -325,6 +326,7 @@ function init(c,input) {
   const gated=grantOnly(configuration).includes(requested);
   if(adaptive&&gated&&grant?.executor!==requested)throw Error(requested===apexMember(configuration)?`ROLE_GATE: ${display(requested)} implements only an APEX round`:`ROLE_GATE: ${display(requested)} needs an unconsumed controller implement grant`);
   if(gated&&!grant&&!automaticImplementer(configuration,requested))throw Error(`ROLE_GATE: ${display(requested)} requires adaptive controller authorization`);
+  if(input&&Object.hasOwn(input,'design'))throw Error('DESIGN: the init brief cannot carry a design; record it with the design command in PLAN');
   input=contract.brief(input);
   const readOnly=readOnlyPlan(input.read_only,input.scope);
   for(const job of readOnly?.subtasks??[]){
@@ -605,7 +607,9 @@ function consult(c,input) {
     recent_reviews:s.reviews.slice(-3).map(r=>mode==='review'?{owner:r.owner,round:r.round,blocking_criteria:r.blocking_criteria}
       :{owner:r.owner,round:r.round,verdict:r.verdict,blocking_criteria:r.blocking_criteria,rationale:r.rationale}),
     ...(mode==='review'&&earlierFindings(s)?{earlier_findings:earlierFindings(s)}:{}),
-    ...contractCorrections(c,n)
+    ...contractCorrections(c,n),
+    // 리드 설계(design-packet.mjs)는 계약의 일부라 리뷰어·상담 위원 모두에게 준다.
+    ...(s.design?{design:recordedDesign(c)}:{})
   };
 
   // 모든 위원의 dispatch를 먼저 만든다. 하나라도 실패하면(예: Windows 명령줄 길이) 상태를 바꾸지 않는다.
@@ -1023,10 +1027,14 @@ export function earlierFindings(s) {
 // 다시 하는 리뷰에서 남은 blocker·major가 모두 new(앞선 리뷰가 이미 읽은 코드에서 새로 찾은 것)이고 수용 테스트가 이 트리에서
 // 통과했으면, 반려를 pass로 바꾸고 그 지적을 follow_ups로 남긴다. origin이 없는 지적은 막는 쪽(earlier)으로 본다.
 // 2026-12-11 large L01·L02: 리뷰가 라운드마다 새 blocker를 내 일꾼 예산과 테이크오버를 다 쓰고 BLOCKED로 끝났다.
-function convergedRejection(s,verdict,findings) {
+function convergedRejection(c,verdict,findings) {
+  const s=c.s;
   if(!['redo','alternative'].includes(verdict)||!earlierFindings(s))return null;
   const blocking=(findings??[]).filter(blockingSeverity);
   if(!blocking.length||blocking.some(f=>f.origin!=='new'))return null;
+  // 리드 설계의 엣지 케이스를 빠뜨렸다는 지적([E3] …)은 origin과 상관없이 막는다. 설계는 계약의 일부다.
+  const design=recordedDesign(c);
+  if(design&&blocking.some(f=>designItemOf(f,design)))return null;
   const acc=s.acceptance;
   if(acc?.round!==s.iteration||acc.status!=='pass'||acc.quiescent!==true||acc.tree_digest!==s.post_digest)return null;
   return {follow_ups:blocking.slice(0,20).map(f=>`${f.file}:${f.line} [${f.severity}] ${String(f.issue).trim()}`.slice(0,500)),new_findings:blocking.length};
@@ -1043,7 +1051,7 @@ function applyDelegatedReview(c,open,member,result) {
   const raw=read(path.join(c.taskdir(),`raw-result-${s.iteration}.json`));
   let verdict=result.recommended_verdict;
   let blocking=result.blocking_criteria;
-  const converged=convergedRejection(s,verdict,result.findings);
+  const converged=convergedRejection(c,verdict,result.findings);
   if(converged){verdict='pass';blocking=[];}
   // 일꾼이 미완료라고 보고한 라운드는 리뷰어가 pass를 줘도 통과시킬 수 없다(환경만 막힌 blocked는 approvableResult가 따로 본다).
   if(verdict==='pass'&&!approvableResult(s,raw)){
@@ -1173,6 +1181,12 @@ function begin(c,input) {
   if(input&&!Object.hasOwn(input,'static_commands')&&initialBrief?.static_commands){
     input={...Object.fromEntries(['static_commands','static_timeout_ms','static_protect'].filter(k=>initialBrief[k]!==undefined).map(k=>[k,initialBrief[k]])),...input};
   }
+  // 리드 설계는 PLAN의 design 명령으로만 정한다. begin은 기록된 설계를 모든 구현 라운드에 싣는다.
+  // 지난 brief-N.json을 그대로 넘기면 같은 design이 들어 있으므로 받아 주고, 다른 설계는 거절한다.
+  const designed=recordedDesign(c);
+  if(input&&Object.hasOwn(input,'design')&&(!designed||designDigest(validDesign(input.design))!==s.design.digest))
+    throw Error('DESIGN: record the design with the design command in PLAN; it is fixed once the first round begins');
+  if(input&&designed)input={...input,design:designed};
   input=contract.brief(input);
   if(JSON.stringify(input.verification??null)!==JSON.stringify(initialVerification??null))throw Error('VERIFICATION_CONTRACT_CHANGED: protection must be declared at init and cannot change between rounds');
   if(input.task_id!==s.task_id)throw Error('Task ID mismatch');
@@ -1909,6 +1923,27 @@ function review(c,input) {
   return out;
 }
 
+// 리드 설계 패킷(design-packet.mjs). 첫 라운드 전(PLAN)에만 받는다. 다시 부르면 그 전까지는 바꿀 수 있고, 첫 begin 뒤로는 고정이다.
+// 파일은 라운드마다 다시 읽으므로 state에 digest를 두고 begin·상담이 같은 내용인지 확인한다.
+function design(c,input) {
+  const s=c.s;
+  if(s.iteration!==0)throw Error('DESIGN: the design is fixed once the first round has begun');
+  const d=validDesign(input);
+  const file=path.join(c.taskdir(),'design.json');
+  atomic(file,d);
+  s.design={digest:designDigest(d),edge_cases:d.edge_cases.length,checks:d.checks?.length??0,recorded_at:new Date().toISOString()};
+  c.save();
+  return {status:'recorded',design:s.design,file,next_action:'begin (or autopilot): every implement brief carries brief.design and every review checks its edge_cases'};
+}
+// 기록된 설계를 읽는다. 파일이 state의 digest와 다르면 거절한다(설계는 리드 계약의 일부다).
+function recordedDesign(c) {
+  const s=c.s;
+  if(!s.design)return null;
+  const d=c.optional('design.json');
+  if(!d||designDigest(d)!==s.design.digest)throw Error('DESIGN: design.json does not match the recorded digest');
+  return d;
+}
+
 function decide(c,input) {
   const s=c.s;
   if(typeof input.decision!=='string'||!input.decision.trim())throw Error('Record architecture decision');
@@ -2548,6 +2583,16 @@ function nextStep(c) {
       then:'begin with lead_feedback; the answer goes to the worker first'});
     const brief=c.optional(`brief-${s.iteration}.json`)?files(`brief-${s.iteration}.json`):files('initial-brief.json');
     const redo=s.phase!=='PLAN';
+    // 중·고난도 작업은 첫 라운드 전에 리드가 설계를 적는다(design-packet.mjs). 리드 토큰을 쓰는 자리는 여기다.
+    const difficulty=s.routing?.difficulty??c.optional('initial-brief.json')?.difficulty;
+    if(s.phase==='PLAN'&&s.iteration===0&&!s.design&&DESIGN_DIFFICULTIES.includes(difficulty))
+      return step({step:'design: write the design packet once before the first round',action:'design',command_line:line('design'),
+        input:{approach:'<structure, files to change and boundaries, a few lines>',
+          edge_cases:[{id:'E1',case:'<a case the success criteria imply but do not spell out>',expected:'<the required behaviour>',ac:'AC1'}],
+          checks:['<a test the worker adds or runs, or a check the reviewer makes when test files are out of scope>']},
+        input_from:brief,
+        note:'Spend your effort here: list the cases the success criteria imply but do not spell out, so workers and reviewers check them. Every implement brief carries the design, every review checks each edge case, and workers then run at a lower effort.',
+        then:'begin (or autopilot); the design is fixed once the first round begins'});
     // 수용 명령이 기준 트리에서 실패한 것이 확인됐으면 난이도와 상관없이 오토파일럿이 begin부터 독립 리뷰까지 한 명령으로 돈다.
     // 단계마다 리드가 한 턴씩 쓰는 고정 비용을 줄이려는 것이다(큰 과제 HF-L01에서 리드 호출 32번 중 10번 넘게가 단계 호출이었다).
     // 승인은 여전히 리드 게이트·VERIFY에서 리드가 하고, 오토파일럿 자체의 조건 검사도 그대로다.
@@ -2626,7 +2671,7 @@ function nextStep(c) {
   }
 }
 
-const ACTIONS={regression,'resolve-finding':resolveFinding,'auto-recover':autoRecover,'policy-approve':policyApprove,consult,'consult-finish':consultFinish,begin,finish,review,decide,verify,recover,'grant-implement':grantImplement,'lead-decision':leadDecision};
+const ACTIONS={design,regression,'resolve-finding':resolveFinding,'auto-recover':autoRecover,'policy-approve':policyApprove,consult,'consult-finish':consultFinish,begin,finish,review,decide,verify,recover,'grant-implement':grantImplement,'lead-decision':leadDecision};
 
 export const reconcile=(root,input={})=>run(root,'reconcile',input);
 

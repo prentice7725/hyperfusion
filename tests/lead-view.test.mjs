@@ -200,6 +200,11 @@ test('next prefers autopilot at any difficulty once acceptance commands were pro
   const f=fixture(t,{initialize:false});
   run(f.root,'init',{...f.brief,executor:'grok',difficulty,acceptance_commands:['node -e "process.exit(1)"']});
   assert.equal(f.state().acceptance_baseline.status,'red');
+  // 중·고난도 작업은 첫 라운드 전에 설계를 먼저 적는다(design-packet.test.mjs). 그 뒤에 begin과 오토파일럿을 권한다.
+  if(difficulty!=='low'){
+   assert.equal(run(f.root,'next',{}).action,'design',difficulty);
+   run(f.root,'design',{approach:'a',edge_cases:[{id:'E1',case:'c',expected:'e'}]});
+  }
   const n=run(f.root,'next',{});
   assert.equal(n.prefer?.action,'autopilot',difficulty);
   assert.match(n.prefer.command_line,/ autopilot "[^"]+"$/);

@@ -36,6 +36,22 @@
 
 `round_timeout_ms`(선택, 60000~7200000)는 이 라운드의 일꾼 시간 제한이다. 작업 크기는 리드가 가장 잘 아므로 라운드마다 정한다: 작은 수정은 줄여 멈춘 일꾼을 일찍 드러내고, 큰 작업은 기본 40분보다 늘린다. 계약 필드가 아니라 라운드마다 달라도 되고, 적지 않은 라운드는 기본값으로 돌아간다. 운영자가 설정에 적은 `executors.<이름>.timeout_ms`는 넘지 못하고(작은 쪽을 쓴다), 작업 경과 시간 예산도 그대로 적용된다. 실제로 적용한 값은 `launch-<N>.json`의 `timeout_ms`에 남는다. 리뷰·상담의 시간 제한은 바뀌지 않는다.
 
+## 리드 설계 패킷 (`design`)
+
+리드 토큰은 설계와 계획에 쓴다. 난이도 medium·high 작업은 첫 라운드 전(PLAN)에 `design` 명령으로 설계를 한 번 적는다. `next`가 begin보다 먼저 권하고, 쉬운 작업(low)에서는 권하지 않는다. 형식은 다음과 같다.
+
+```json
+{"approach":"구조, 바꿀 파일, 경계를 몇 줄로",
+ "edge_cases":[{"id":"E1","case":"성공 기준이 함축하지만 적지 않은 경우","expected":"요구하는 동작","ac":"AC1"}],
+ "checks":["일꾼이 더하거나 돌릴 시험, 시험 파일이 범위 밖이면 리뷰어가 코드로 확인할 항목"]}
+```
+
+- `edge_cases`가 핵심이다. 브리프가 직접 적지 않은 요구(예: "리드가 일꾼과 같은 모델이면 그 일꾼 자리를 내준다")를 여기에 적는다. 1~30개, id는 `E1` 꼴이고 `ac`는 선택이다.
+- 컨트롤러는 설계를 `design.json`으로 고정하고 digest를 state에 둔다. 첫 begin 전에는 다시 불러 바꿀 수 있고, 그 뒤로는 바꿀 수 없다. init brief에는 넣을 수 없고, begin에 다른 설계를 넣으면 거절한다(지난 `brief-N.json`을 그대로 넘기면 같은 설계라 받는다).
+- 모든 구현 brief에 `brief.design`과 `WORKER_DESIGN` 지시가 붙는다. 일꾼은 각 엣지 케이스를 처리하고, 범위가 허락하면 시험으로 덮으며, 못 한 항목은 id로 `unresolved`에 적는다.
+- 모든 상담·리뷰 맥락에 `context.design`이 실리고, 리뷰에는 `REVIEW_DESIGN`이 붙는다. 처리되지 않은 엣지 케이스는 blocker이고 지적 문장을 `[E3]`처럼 항목 id로 시작한다. 이런 지적은 다시 하는 리뷰에서 `origin`이 `new`여도 막는다(설계는 계약의 일부라 follow-up으로 넘기지 않는다).
+- 설계가 기록된 작업의 구현 라운드는 낮은 강도로 돈다(`DESIGNED_EFFORT`: Sonnet·Terra `low`). 운영자가 `reasoning_effort`를 적은 일꾼과 리뷰 강도는 바꾸지 않는다. Grok CLI는 medium 아래를 받지 않아 그대로다.
+
 ## 재지시 명령서 (`lead_feedback`)
 
 PLAN 이후의 모든 일꾼 begin(REDO, ALTERNATIVE_REQUIRED)에는 비어 있지 않은 `lead_feedback` 문자열 배열이 필수다. 직전 반려의 `blocking_criteria`를 실행 가능한 명령으로 바꿔 쓴다.

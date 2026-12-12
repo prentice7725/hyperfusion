@@ -10,6 +10,7 @@ import {validCodingPolicy} from './coding-policy.mjs';
 import {validWorkerBrief} from './worker-brief.mjs';
 import {grantOnlyMembers,reservedMembers,excludedMembers} from './team-roles.mjs';
 import {MEMBER_PROFILES} from './model-registry.mjs';
+import {DESIGNED_EFFORT} from './design-packet.mjs';
 import {loadTeam,applyTeam,teamFilePath} from './team-file.mjs';
 
 // 구현 일꾼 명단(A급 Terra·Grok·Sonnet, B급 Luna·Haiku·Antigravity). 누가 grant 없이 자동 구현하는지는 리드 계열에 따른 역할(team-roles)이 정한다.
@@ -68,7 +69,8 @@ export const grantOnly=c=>grantOnlyMembers(c);
 // Grok 4.7 implements at medium across difficulties; xhigh is the review seat's effort.
 export const DIFFICULTY_EFFORT={grok:{low:'medium',medium:'medium',high:'medium'},antigravity:{low:'low',medium:'medium',high:'high'}};
 // Routing preflight and controller dispatch must inspect the same task profile.
-export function taskExecutorOptions(configuration,owner,difficulty) {
+// designed: 리드 설계(design-packet.mjs)가 기록된 작업. 설계가 판단을 맡았으므로 일꾼은 낮은 강도로 빠르게 구현한다.
+export function taskExecutorOptions(configuration,owner,difficulty,{designed=false}={}) {
  const options={...(configuration?.executors?.[owner]??{})};
  if(owner==='antigravity'&&options.models_by_difficulty?.[difficulty])options.model=options.models_by_difficulty[difficulty];
  delete options.models_by_difficulty;
@@ -78,6 +80,7 @@ export function taskExecutorOptions(configuration,owner,difficulty) {
  if(options.max_turns===undefined&&MEMBER_PROFILES[owner]?.implement_max_turns)options.max_turns=MEMBER_PROFILES[owner].implement_max_turns;
  const table=DIFFICULTY_EFFORT[owner];
  if(externalFirst(configuration)&&table?.[difficulty]&&configuration?.effort_source?.[owner]==='default')options.reasoning_effort=table[difficulty];
+ if(designed&&DESIGNED_EFFORT[owner]&&configuration?.effort_source?.[owner]==='default')options.reasoning_effort=DESIGNED_EFFORT[owner];
  return options;
 }
 // 상담·리뷰(읽기 전용) 실행의 옵션. consult_max_turns가 있으면 그 값이 리뷰 실행의 턴 상한이다.

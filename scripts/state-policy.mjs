@@ -1,6 +1,8 @@
 export const TERMINAL_PHASES=['CLOSE','BLOCKED','ARCHIVED'];
 export const ACTION_PHASES={
  begin:['PLAN','REDO','ALTERNATIVE_REQUIRED','TAKEOVER_REQUIRED'],
+ // 리드 설계 패킷(design-packet.mjs): 첫 라운드 전에만 적고, 그 뒤로는 고정이다.
+ design:['PLAN'],
  finish:['EXECUTING'],review:['REVIEW'],'lead-decision':['LEAD_DECISION_REQUIRED'],'policy-approve':['LEAD_DECISION_REQUIRED'],'auto-recover':['EXECUTING'],'auto-substitute-review':['LEAD_DECISION_REQUIRED'],
  // REDO·ALTERNATIVE_REQUIRED: only to answer a question the last round's worker asked (fusion-state workerQuestion).
  decide:['DECISION_REQUIRED','REDO','ALTERNATIVE_REQUIRED'],verify:['VERIFY'],

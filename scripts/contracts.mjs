@@ -5,6 +5,7 @@ import {checkBashRules} from './bash-policy.mjs';
 import {checkAcceptanceMap} from './ac-trace.mjs';
 import {scopeOverlap} from './preserve.mjs';
 import {validRoundTimeout,ROUND_TIMEOUT_LIMITS} from './round-timeout.mjs';
+import {validDesign} from './design-packet.mjs';
 const requireThat=(v,m)=>{if(!v)throw Error(m);};
 const str=v=>typeof v==='string'&&v.trim().length>0;
 const strs=v=>Array.isArray(v)&&v.every(str);
@@ -51,6 +52,8 @@ export function brief(v) {
  // 라우팅 힌트. 없으면 기본 규칙으로 간다.
  requireThat(v.task_kind===undefined||['code','ui','image-asset','tests','refactor','docs'].includes(v.task_kind),'Invalid task_kind');
  requireThat(v.difficulty===undefined||['low','medium','high'].includes(v.difficulty),'Invalid difficulty');
+ // 리드 설계 패킷(design-packet.mjs). 컨트롤러가 기록된 설계를 begin에서 싣는다.
+ if(v.design!==undefined)validDesign(v.design);
  // 작업 유형(change-report.mjs). 이 작업이 들일 수 있는 변경의 종류를 정한다. 지금은 보고에만 쓰고 없으면 PATCH로 본다.
  requireThat(validChangeProfile(v.change_profile),'Invalid change_profile (PATCH, FEATURE or ARCHITECTURE)');
  // 이 라운드의 일꾼 시간 제한(round-timeout.mjs). 리드가 작업 크기에 맞춰 라운드마다 정한다. 계약 필드가 아니라 라운드마다 달라도 된다.
