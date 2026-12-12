@@ -26,7 +26,7 @@ import {compactView} from './lead-view.mjs';
 import {gatePacket,NOT_CONVERGING_RULE} from './gate-packet.mjs';
 import {isPreserve,checkPreserve,protectedChanges,acceptanceTestsContext} from './preserve.mjs';
 import {staticFeedback,staticCriteria,staticBaselineError,passingStaticRecord,STATIC_TIMEOUT_MS} from './static-gate.mjs';
-import {selectRegressionTests,regressionFeedback,regressionCriteria,REGRESSION_TIMEOUT_MS} from './regression-check.mjs';
+import {selectRegressionTests,regressionFeedback,regressionCriteria,REGRESSION_TIMEOUT_MS,REGRESSION_BUDGET_MS,REGRESSION_FILE_TIMEOUT_MS} from './regression-check.mjs';
 import {modifiedAcceptanceTests} from './acceptance-integrity.mjs';
 import {hookObservation} from './hook-observation.mjs';
 import {leadIdentity,leadPowers,assertLeadFamily} from './lead-host.mjs';
@@ -1683,9 +1683,11 @@ function regressionRun(c,brief,reference,{trust=false,known=null}={}) {
     else {
       const input=path.join(c.taskdir(),`${name}-input.json`),out=path.join(c.taskdir(),`${name}-out.json`);
       atomic(input,{root:c.root,files:selection.files,command:spec.command,out,
-        ...(spec.concurrency?{concurrency:spec.concurrency}:{}),...(spec.file_timeout_ms?{file_timeout_ms:spec.file_timeout_ms}:{})});
+        ...(spec.concurrency?{concurrency:spec.concurrency}:{}),...(spec.file_timeout_ms?{file_timeout_ms:spec.file_timeout_ms}:{}),...(spec.budget_ms?{budget_ms:spec.budget_ms}:{})});
       const started=Date.now();
-      const results=supervisedAcceptance(c,brief,'regression',before,{kind:'regression',commands:[`${quote(process.execPath)} ${quote(RUNNER_REGRESSION)} ${quote(input)}`],timeout_ms:spec.timeout_ms??REGRESSION_TIMEOUT_MS});
+      // 전체 시한은 예산이 끝나야 닿는 안전장치다: 첫 실행 예산과 확인 예산(각 budget) 뒤에 마지막으로 시작한 파일 두 개가 끝날 시간을 더한다.
+      const hard=Math.min(3600000,Math.max(REGRESSION_TIMEOUT_MS,2*(spec.budget_ms??REGRESSION_BUDGET_MS)+2*(spec.file_timeout_ms??REGRESSION_FILE_TIMEOUT_MS)+60000));
+      const results=supervisedAcceptance(c,brief,'regression',before,{kind:'regression',commands:[`${quote(process.execPath)} ${quote(RUNNER_REGRESSION)} ${quote(input)}`],timeout_ms:spec.timeout_ms??hard});
       record.duration_ms=Date.now()-started;
       record.results=results;
       record.quiescent=results.every(r=>r.quiescence?.quiescent===true);
@@ -1699,7 +1701,8 @@ function regressionRun(c,brief,reference,{trust=false,known=null}={}) {
     }
   }
   c.art(`${name}.json`,record);
-  s.regression={round:n,status:record.status,file:`${name}.json`,tree_digest:record.tree_digest??null,checked_digest:before.digest,regressions:(record.regressions??[]).length};
+  s.regression={round:n,status:record.status,file:`${name}.json`,tree_digest:record.tree_digest??null,checked_digest:before.digest,regressions:(record.regressions??[]).length,
+    ...(record.coverage?{coverage:record.coverage,not_run:record.not_run_count??0,unconfirmed:(record.unconfirmed??[]).length}:{})};
   return record;
 }
 function regressionRedo(record) {
