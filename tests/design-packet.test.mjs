@@ -9,6 +9,8 @@ import {read} from '../scripts/artifact.mjs';
 import {validDesign,designItemOf,DESIGNED_EFFORT,WORKER_DESIGN,REVIEW_DESIGN} from '../scripts/design-packet.mjs';
 import {config,taskExecutorOptions} from '../scripts/executor-config.mjs';
 import {implementDispatch} from '../scripts/review-plan.mjs';
+import {autopilot} from '../scripts/autopilot.mjs';
+import {compactView} from '../scripts/lead-view.mjs';
 
 // 2026-12-12 large L02 (606b041): the brief never spelled out "a lead on a worker model gives up that worker seat"; the worker and
 // the reviewer both missed it, the round passed at once and the hidden test failed. The lead now writes a design packet before the
@@ -63,6 +65,29 @@ test('next asks for the design before the first round of a medium or high task, 
  }
  const low=initAt(t,'low');
  assert.equal(run(low.root,'next',{}).action,'begin','a low task goes straight to begin');
+});
+
+// 2026-12-13 large L01 (48a7224): init printed next_action "begin", the lead ran autopilot straight away, autopilot began round 1
+// and the design never happened.
+test('init, status and autopilot ask for the design before the first round of a medium or high task',async t=>{
+ const f=initAt(t,'high',{acceptance_commands:['node -e "process.exit(1)"']});
+ assert.equal(f.state().acceptance_baseline.status,'red');
+ assert.match(compactView('init',f.state()).next_action,/^design/);
+ assert.match(run(f.root,'status',{summary:true}).next_action,/^design/);
+ const stopped=await autopilot(f.root);
+ assert.equal(stopped.status,'NEEDS_LEAD');assert.equal(stopped.reason,'DESIGN_REQUIRED',JSON.stringify(stopped));
+ assert.match(stopped.next_action,/^design/);
+ assert.equal(stopped.design_step.action,'design','the input template comes with the stop');
+ assert.equal(f.state().phase,'PLAN');assert.equal(f.state().iteration,0,'no round was sent');
+ run(f.root,'design',DESIGN);
+ assert.equal(run(f.root,'status',{summary:true}).next_action,'begin');
+ await autopilot(f.root,{max_steps:1});
+ assert.equal(f.state().iteration,1,'with the design recorded, autopilot sends round 1');
+ assert.deepEqual(read(taskFile(f,'brief-1.json')).design,validDesign(DESIGN));
+ const low=initAt(t,'low',{acceptance_commands:['node -e "process.exit(1)"']});
+ assert.equal(compactView('init',low.state()).next_action,'begin');
+ await autopilot(low.root,{max_steps:1});
+ assert.equal(low.state().iteration,1,'a low task needs no design');
 });
 
 test('the design is fixed once the first round begins, and the init brief cannot carry one',t=>{

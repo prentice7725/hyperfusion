@@ -34,7 +34,7 @@ export function statusLine(s) {
  const consult=!!s.open_consult;
  const label=PHASE_LABEL[s.phase];
  const parts=[String(s.task_id??'?').slice(0,40),label?`${s.phase} ${label}`:s.phase,rounds(s),consult?'상담 열림':null,
-  `다음 ${nextAction(s.phase,consult)??'status'}`];
+  `다음 ${nextAction(s.phase,consult,s)??'status'}`];
  return 'HF ▸ '+parts.filter(Boolean).join(' │ ');
 }
 

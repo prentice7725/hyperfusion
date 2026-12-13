@@ -143,6 +143,6 @@ export function resumePacket(root) {
   rejection_history:{count:(Array.isArray(s.reviews)?s.reviews:[]).filter(r=>['redo','alternative'].includes(r.verdict)).length,
    source:'state.json reviews; original history retained'},
   participants:people,artifacts,reason_codes:reasons,auto_resume:false,lead_required:stopped||!TERMINAL_PHASES.includes(s.phase),
-  next_action:stopped?'Inspect existing process and artifact evidence; settle through the controller after revalidation. Do not replay launches or consultations.':nextAction(s.phase,false),
+  next_action:stopped?'Inspect existing process and artifact evidence; settle through the controller after revalidation. Do not replay launches or consultations.':nextAction(s.phase,false,s),
   evidence_note:'Artifact presence does not establish validity, shutdown, acceptance or approval. No automatic settlement is enabled.'};
 }

@@ -8,6 +8,10 @@ import crypto from 'node:crypto';
 export const DESIGN_LIMITS={approach:4000,edge_cases:30,checks:30,text:600};
 // 설계를 먼저 쓰라고 next가 안내하는 난이도. 쉬운 작업에서는 설계 비용이 이득보다 크다.
 export const DESIGN_DIFFICULTIES=['medium','high'];
+// 첫 라운드 전에 설계가 아직 없는가. next, 상태 출력의 next_action, 오토파일럿이 같은 기준을 쓴다.
+// 2026-12-13 large L01(48a7224): 안내가 next에만 있어 init 다음 바로 autopilot을 돌린 리드가 설계 없이 첫 라운드를 보냈다.
+export const designDue=(s,difficulty=s?.routing?.difficulty)=>
+ s?.phase==='PLAN'&&s.iteration===0&&!s.design&&DESIGN_DIFFICULTIES.includes(difficulty);
 // 설계가 있는 라운드의 구현 강도. 운영자가 reasoning_effort를 직접 적지 않은 일꾼에만 적용한다(effort_source default).
 // Grok CLI는 medium·high·xhigh만 받아 이미 가장 낮은 medium이므로 표에 없다. 리뷰 강도는 바꾸지 않는다.
 export const DESIGNED_EFFORT={sonnet:'low',terra:'low'};

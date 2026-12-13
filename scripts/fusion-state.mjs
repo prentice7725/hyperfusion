@@ -55,7 +55,7 @@ import {LIMIT_FAILURE_FILE,limitFailureFile} from './provider-limit.mjs';
 import {independent,memberEligible} from './model-registry.mjs';
 import {suspension,suspensionMessage,seatAllowed,seatRefusal} from './worker-pacing.mjs';
 import {briefStyle} from './worker-brief.mjs';
-import {validDesign,designDigest,designItemOf,DESIGN_DIFFICULTIES} from './design-packet.mjs';
+import {validDesign,designDigest,designItemOf,designDue} from './design-packet.mjs';
 
 const BRIDGE=fileURLToPath(new URL('./executor-bridge.mjs',import.meta.url));
 // 상담 위원에게 직접 넣어 주는 diff의 최대 길이. 12,000자로는 리뷰어가 변경 대부분을 보지 못했다.
@@ -449,7 +449,7 @@ function status(c,input={}) {
   if(input.summary===true&&input.monitor===true)throw Error('status summary and monitor are separate views');
   // 감시는 작업 단계와 별개다. 성공을 선언하지 않고, summary 계약에도 필드를 넣지 않는다.
   if(input.monitor===true)return {task_id:s.task_id,monitors:readRoundMonitors(c.taskdir()),declares_success:false};
-  if(input.summary===true)return {task_id:s.task_id,phase:s.phase,owner:s.owner,remaining,next_action:nextAction(s.phase,!!s.open_consult),
+  if(input.summary===true)return {task_id:s.task_id,phase:s.phase,owner:s.owner,remaining,next_action:nextAction(s.phase,!!s.open_consult,s),
     ...(s.acceptance?{acceptance:{round:s.acceptance.round,stage:s.acceptance.stage,status:s.acceptance.status}}:{})};
   return {
     ...s,
@@ -2585,7 +2585,7 @@ function nextStep(c) {
     const redo=s.phase!=='PLAN';
     // 중·고난도 작업은 첫 라운드 전에 리드가 설계를 적는다(design-packet.mjs). 리드 토큰을 쓰는 자리는 여기다.
     const difficulty=s.routing?.difficulty??c.optional('initial-brief.json')?.difficulty;
-    if(s.phase==='PLAN'&&s.iteration===0&&!s.design&&DESIGN_DIFFICULTIES.includes(difficulty))
+    if(designDue(s,difficulty))
       return step({step:'design: write the design packet once before the first round',action:'design',command_line:line('design'),
         input:{approach:'<structure, files to change and boundaries, a few lines>',
           edge_cases:[{id:'E1',case:'<a case the success criteria imply but do not spell out>',expected:'<the required behaviour>',ac:'AC1'}],

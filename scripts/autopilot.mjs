@@ -12,6 +12,7 @@ import {SCHEMA_VERSION} from './versions.mjs';
 import {refreshAutomationMetrics} from './metrics.mjs';
 import {environmentBlocked} from './contracts.mjs';
 import {gatePacket} from './gate-packet.mjs';
+import {designDue} from './design-packet.mjs';
 
 // 정지 확인이 실패하면 이유와 남은 프로세스를 메시지에 남긴다(리드와 CI 로그에서 바로 보이게).
 const proofText=q=>q?`${q.reason}${q.remaining?.length?`; remaining ${JSON.stringify(q.remaining.slice(0,5))}`:''}${q.checks?`; checks ${q.checks}`:''}`:'missing evidence';
@@ -128,6 +129,13 @@ export async function autopilot(root,{max_steps=64,signal,recheck={}}={}) {
     const preserve=read(path.join(dir,'initial-brief.json')).verification?.kind==='preserve';
     if(baseline?baseline.status!==(preserve?'green-acknowledged':'red'):(s.phase!=='PLAN'||brief.acceptance_baseline_green))
      throw failure('AUTOPILOT_ACCEPTANCE_NOT_RED',preserve?`A preserve task needs acceptance_commands recorded as already passing (baseline: ${baseline?.status??'not checked'}); the lead must review this task`:`Autopilot needs acceptance_commands proven to fail on the untouched tree (baseline: ${baseline?.status??'not checked'}); the lead must review this task`);
+    // 중·고난도 작업의 첫 라운드는 리드 설계가 있어야 보낸다. 리드가 init 다음 바로 autopilot을 불러도 여기서 멈추고,
+    // next가 내는 design 입력 틀을 같이 돌려준다(리드가 next를 따로 부르지 않게).
+    if(designDue(s,s.routing?.difficulty??read(path.join(dir,'initial-brief.json')).difficulty)){
+     const out=stop('DESIGN_REQUIRED');
+     try{out.design_step=run(root,'next');}catch(e){out.design_step={unavailable:true,error:errorRecord(e)};}
+     return out;
+    }
     if(['PLAN','REDO','ALTERNATIVE_REQUIRED'].includes(s.phase)){
      const input={...brief};delete input.executor;
      if(s.phase!=='PLAN')input.lead_feedback=s.last_auto_recovery?.round===s.iteration

@@ -4,6 +4,7 @@
 
 ## Unreleased
 
+- 중·고난도 작업에서 설계 전에는 `autopilot`이 첫 라운드를 보내지 않고 `DESIGN_REQUIRED`로 멈춘다(`design_step`에 `next`의 입력 틀을 싣는다). init·status·훅·상태 줄의 `next_action`도 `begin` 대신 `design`을 가리킨다. 2026-12-13 large L01(main 48a7224)에서 리드가 init 출력의 `next_action: "begin"`을 보고 바로 autopilot을 돌려 설계 없이 세 라운드가 지나갔다.
 - 리드 설계 패킷(`design`)을 더한다. PLAN에서 첫 라운드 전에 리드가 `{approach, edge_cases:[{id, case, expected, ac?}], checks?}`를 한 번 적으면, 컨트롤러가 `design.json`으로 고정해 모든 구현 brief(`brief.design`, 지시문 `WORKER_DESIGN`)와 모든 상담·리뷰 맥락(`context.design`, 리뷰 지시문 `REVIEW_DESIGN`)에 싣는다. 리뷰어는 처리되지 않은 엣지 케이스를 `[E3] …`처럼 항목 id로 시작하는 blocker로 내고, 그런 지적은 다시 하는 리뷰에서 `origin:"new"`여도 follow-up으로 넘기지 않고 막는다. 난이도 medium·high 작업은 `next`가 begin보다 먼저 `design`을 권한다(begin이 강제하지는 않는다). 설계가 있는 작업의 구현 라운드는 Sonnet·Terra를 `low` 강도로 돌린다(운영자가 강도를 적은 일꾼, 리뷰 강도, medium이 최저인 Grok은 그대로). 리드 토큰은 설계에 쓰고 나머지 확인은 일꾼과 리뷰어가 하게 하려는 것이다. 계기는 2026-12-12 large L02(main 606b041, Grok+Sonnet)다. 브리프가 직접 적지 않은 요구("리드가 일꾼과 같은 모델이면 그 일꾼 자리를 내준다")를 일꾼도 리뷰어도 놓쳐 1라운드 pass 뒤 숨김 시험에 떨어졌다. a453f29, 반복 2회차, solo 2회차도 같은 항목을 놓쳤다.
 
 - 회귀 검사에 시간 예산을 둔다. 고른 시험을 바뀐 코드에 가까운 것부터(바뀐 모듈과 이름이 같은 시험, 그다음 import 거리) 돌리고, 첫 실행은 `budget_ms`(기본 10분)가 지나면 새 파일을 시작하지 않는다. 실패 재실행과 HEAD 비교는 예산의 두 배까지만 시작한다. 못 돌린 파일(`not_run`)과 확인하지 못한 실패(`unconfirmed`)는 회귀로 세지 않고 `coverage:"partial"`로 남긴다. 전체 시한은 예산이 끝난 뒤에야 닿는 안전장치가 된다. 계기는 2026-12-11 large L01 재측정(main 3b6ef2e)이다. `fusion-state.mjs`가 바뀌자 import 그래프가 시험 63개 중 57개에 닿아 리뷰 전 검사 네 번이 모두 45분 시한에 걸려 결과 없이 끝났고(3시간 중 약 2시간 30분), 강제 종료가 남긴 프로세스 때문에 두 라운드가 RECOVERY_REQUIRED로 갔다. 작업은 180분 제한에 걸렸다.

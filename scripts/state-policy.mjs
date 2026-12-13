@@ -1,3 +1,5 @@
+import {designDue} from './design-packet.mjs';
+
 export const TERMINAL_PHASES=['CLOSE','BLOCKED','ARCHIVED'];
 export const ACTION_PHASES={
  begin:['PLAN','REDO','ALTERNATIVE_REQUIRED','TAKEOVER_REQUIRED'],
@@ -23,8 +25,10 @@ export function assertAction(phase,action,input={}) {
   const error=Error(`Invalid phase ${phase} for ${action}`);error.code='INVALID_PHASE';throw error;
  }
 }
-export function nextAction(phase,consultOpen=false) {
+// s(상태)를 주면 첫 라운드 전 설계가 남았는지도 본다(design-packet.mjs designDue).
+export function nextAction(phase,consultOpen=false,s=null) {
  if(consultOpen)return 'consult-finish';
+ if(designDue(s))return 'design (next prints the input), then begin or autopilot';
  return {PLAN:'begin',REDO:'begin with lead_feedback',ALTERNATIVE_REQUIRED:'begin with an alternative executor',
   TAKEOVER_REQUIRED:'begin with takeover_reason, and executor plus your fix list for a lead-directed worker round',EXECUTING:'run the bridge, then finish after quiescence',
   REVIEW:'review or delegate-review',LEAD_DECISION_REQUIRED:'lead-decision',VERIFY:'verify',DECISION_REQUIRED:'decide',RECOVERY_REQUIRED:'recover',
