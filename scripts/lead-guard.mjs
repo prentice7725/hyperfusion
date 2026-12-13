@@ -158,7 +158,7 @@ function treeLock(root,note='') {
  if(lease)return lease.owner==='lead'?null
   :deny(`HyperFusion: ${lease.owner} holds the writer lease (task ${lease.task_id}, round ${lease.round}). The lead must not edit the tree; execute the bridge, finish after quiescence, then review.${note}`);
  if(!s||TERMINAL_PHASES.includes(s.phase))return null;
- return deny(`HyperFusion: task ${s.task_id} is in ${s.phase}. The lead cannot edit while worker budget remains. Next: ${nextAction(s.phase,!!s.open_consult)}. Record takeover and acquire the lead lease before implementation.${note}`);
+ return deny(`HyperFusion: task ${s.task_id} is in ${s.phase}. The lead cannot edit while worker budget remains. Next: ${nextAction(s.phase,!!s.open_consult,s)}. Record takeover and acquire the lead lease before implementation.${note}`);
 }
 
 // 리드가 셸에서 완화 환경변수를 붙이면 운영자가 준 완화와 구분할 수 없다. 작업 여부와 상관없이 막는다.
@@ -209,7 +209,7 @@ export function decideStop(input,{host='claude-code'}={}) {
   const file=controlPath(root,'stop-guard.json');
   try{if(fs.existsSync(file)&&read(file).key===key)return null;atomic(file,{key,at:new Date().toISOString()});}catch{return null;}
  }
- return {decision:'block',reason:`HyperFusion: task ${s.task_id} remains in ${s.phase}. Next: ${nextAction(s.phase,consult)}. If user input is required, report the reason before stopping.`};
+ return {decision:'block',reason:`HyperFusion: task ${s.task_id} remains in ${s.phase}. Next: ${nextAction(s.phase,consult,s)}. If user input is required, report the reason before stopping.`};
 }
 
 // PreModelSwitch 훅: 진행 중인 작업이 있으면 init 때의 리드 계열과 다른 모델로 바꾸지 못한다.
@@ -244,7 +244,7 @@ export function decideSessionStart(input) {
  const consult=!!s.open_consult;
  const lines=[
   `HyperFusion: active task ${s.task_id}, phase ${s.phase}${s.owner?`, worker ${s.owner}`:''}, round ${s.iteration}${consult?', consultation open':''}.`,
-  `Next: ${nextAction(s.phase,consult)}.`,
+  `Next: ${nextAction(s.phase,consult,s)}.`,
   `Prepared command and input: node "${self}" next "${root}"`,
   'Use controller state after compaction. The lead must not implement while worker budget remains. Use English for inter-agent instructions and reports.'];
  return {hookSpecificOutput:{hookEventName:'SessionStart',additionalContext:lines.join('\n')}};

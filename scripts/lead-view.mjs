@@ -34,7 +34,7 @@ export function compactView(action,out) {
  }
  // 상태형 출력에는 다음 동작과 짧은 라우팅 요약을 붙인다(리드가 status를 따로 부르지 않게).
  if(out.phase&&out.schema_version!==undefined){
-  view.next_action=nextAction(out.phase,!!out.open_consult);
+  view.next_action=nextAction(out.phase,!!out.open_consult,out);
   if(out.routing)view.routing={executor:out.routing.executor??null,mode:out.routing.mode??null,difficulty:out.routing.difficulty??null};
   if(Array.isArray(out.review_results?.[out.iteration])){
    view.review_results=out.review_results[out.iteration].map(r=>({executor:r.executor,verdict:r.verdict,ok:r.ok,...(r.superseded?{superseded:true}:{})}));

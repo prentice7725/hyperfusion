@@ -38,7 +38,7 @@
 
 ## 리드 설계 패킷 (`design`)
 
-리드 토큰은 설계와 계획에 쓴다. 난이도 medium·high 작업은 첫 라운드 전(PLAN)에 `design` 명령으로 설계를 한 번 적는다. `next`가 begin보다 먼저 권하고, 쉬운 작업(low)에서는 권하지 않는다. 형식은 다음과 같다.
+리드 토큰은 설계와 계획에 쓴다. 난이도 medium·high 작업은 첫 라운드 전(PLAN)에 `design` 명령으로 설계를 한 번 적는다. `next`가 begin보다 먼저 권하고, init·status의 `next_action`도 `design`을 가리킨다. 리드가 설계 없이 `autopilot`을 부르면 첫 라운드를 보내지 않고 `DESIGN_REQUIRED`로 멈추며, `design_step`에 `next`의 입력 틀을 같이 돌려준다. 쉬운 작업(low)에서는 권하지 않는다. 형식은 다음과 같다.
 
 ```json
 {"approach":"구조, 바꿀 파일, 경계를 몇 줄로",
