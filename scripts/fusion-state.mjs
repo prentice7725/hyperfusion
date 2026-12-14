@@ -2589,7 +2589,7 @@ function nextStep(c) {
       return step({step:'design: write the design packet once before the first round',action:'design',command_line:line('design'),
         input:{approach:'<structure, files to change and boundaries, a few lines>',
           edge_cases:[{id:'E1',case:'<a case the success criteria imply but do not spell out>',expected:'<the required behaviour>',ac:'AC1'}],
-          checks:['<a test the worker adds or runs, or a check the reviewer makes when test files are out of scope>']},
+          checks:[`<a test the worker adds or runs, or a check the reviewer makes when test files are out of scope${brief?.regression_tests?'; existing test files are the controller regression check, not a check':''}>`]},
         input_from:brief,
         note:'Spend your effort here: list the cases the success criteria imply but do not spell out, so workers and reviewers check them. Every implement brief carries the design, every review checks each edge case, and workers then run at a lower effort.',
         then:'begin (or autopilot); the design is fixed once the first round begins'});

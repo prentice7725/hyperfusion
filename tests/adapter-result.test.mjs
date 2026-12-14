@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {extractResult,resultSchema,consultSchema,prompt,ACCEPTANCE,RUN_TESTS,FULL_SUITE,WORKER_BOUNDARIES,REVIEW_BOUNDARIES,SAME_FAILURE,REVIEW_SCOPE,REVIEW_EVIDENCE} from '../scripts/adapters/common.mjs';
+import {extractResult,resultSchema,consultSchema,prompt,ACCEPTANCE,RUN_TESTS,FULL_SUITE,WORKER_BOUNDARIES,REVIEW_BOUNDARIES,SAME_FAILURE,REVIEW_SCOPE,REVIEW_EVIDENCE,ROUND_TIME,CONTROLLER_REGRESSION} from '../scripts/adapters/common.mjs';
 import {commandOrders as claudeOrders} from '../scripts/adapters/claude.mjs';
 import {strictSchema} from '../scripts/adapters/codex.mjs';
 import {commandOrders,currentResult,dispatch as agyDispatch} from '../scripts/adapters/antigravity.mjs';
@@ -193,6 +193,28 @@ test('reviewers do not reject for missing full-suite results; workers are not to
  for(const mode of ['review','advisor'])assert.ok(consult(mode).includes(REVIEW_EVIDENCE),mode);
  assert.ok(!consult('committee').includes(REVIEW_EVIDENCE));
  assert.ok(!JSON.parse(prompt(agyBrief({}),{owner:'grok'})).instructions.includes(REVIEW_EVIDENCE));
+});
+// 2026-12-14 large L02 (82ea82c): grok finished editing in 14 minutes, then waited on existing test files it ran itself until the
+// 40-minute limit, twice. Workers now hear their time limit and, with regression_tests, that the controller reruns existing tests.
+test('workers hear their time limit and, with regression_tests, leave other existing test files to the controller',()=>{
+ const spec={files:['tests/*.test.mjs'],command:'node --test {file}'};
+ const plain=JSON.parse(prompt(agyBrief({acceptance_commands:['node --test tests/a.test.mjs']}),{owner:'grok'})).instructions;
+ assert.ok(plain.includes(ROUND_TIME)&&!plain.includes(CONTROLLER_REGRESSION));
+ assert.equal(plain.indexOf(ROUND_TIME),plain.indexOf(FULL_SUITE)+1);
+ assert.match(ROUND_TIME,/brief\.round_timeout_ms when set, otherwise about 40 minutes/);
+ assert.match(ROUND_TIME,/stop it and list it in tests as not_run/);
+ const regression=agyBrief({acceptance_commands:['node --test tests/a.test.mjs'],regression_tests:spec});
+ const withRegression=JSON.parse(prompt(regression,{owner:'grok'})).instructions;
+ assert.ok(withRegression.includes(ROUND_TIME)&&withRegression.includes(CONTROLLER_REGRESSION));
+ assert.match(CONTROLLER_REGRESSION,/leave every other existing test file to the controller/);
+ // Shell-less workers cannot run tests, and agy must not run acceptance commands or stop foreground commands.
+ const text=JSON.stringify({instructions:['existing order',RUN_TESTS,FULL_SUITE,ROUND_TIME,CONTROLLER_REGRESSION]});
+ const edit={allowed_actions:['read','edit','test'],acceptance_commands:['node --test tests/a.test.mjs']};
+ const bare=JSON.parse(claudeOrders(text,[],edit)).instructions;
+ assert.ok(!bare.includes(CONTROLLER_REGRESSION)&&bare.includes(ROUND_TIME));
+ assert.ok(JSON.parse(claudeOrders(text,['Bash(node --test*)'],edit)).instructions.includes(CONTROLLER_REGRESSION));
+ const agy=agyInstructions(regression);
+ assert.ok(!agy.includes(ROUND_TIME)&&!agy.includes(CONTROLLER_REGRESSION));
 });
 test('other workers keep the original run-the-tests order',()=>{
  const text=JSON.parse(prompt(agyBrief({}),{owner:'grok'})).instructions.join('\n');

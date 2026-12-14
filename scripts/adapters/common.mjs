@@ -56,6 +56,12 @@ export const RUN_TESTS='Do not stop at a plan or a partial patch. Write the code
 // 2026-12-09 worker_brief large L01: lean이 이 경계를 빼자 terra가 HF 전체 스위트를 돌리다 40분 제한에 걸렸다. Sol이 "전체 스위트 결과가 없다"고
 // 반려했고, 그 지적이 lead_feedback으로 실려 standard 지시문을 받은 grok도 전체 스위트를 돌리다 60턴 제한에 걸려 25분 작업을 버렸다.
 export const FULL_SUITE='Do not run the whole repository suite (a command over every test file, such as npm test) unless brief.acceptance_commands includes it. This holds even when repository instructions, lead_feedback or a review finding ask for full-suite, integration or cross-platform results: the controller runs brief.acceptance_commands and CI runs the rest. If feedback asks for those results, say in summary that you left them to the controller and CI.';
+// 2026-12-14 large L02(82ea82c): grok은 14분 만에 수정을 마치고, 남은 26분을 기존 시험 파일(66개 시험 713초, 이어서 시험 하나에
+// 20~110초 걸리는 adaptive-review)을 돌리고 기다리다 40분 제한에 걸려 결과 없이 끝났다. 중단된 첫 시도도 똑같았다.
+// 일꾼은 자기 제한 시간도, 컨트롤러가 라운드 뒤에 같은 파일을 회귀 검사로 다시 돌린다는 것도 몰랐다. 두 지시문 무게에 같은 문장을 준다.
+export const ROUND_TIME='This round has a hard time limit (brief.round_timeout_ms when set, otherwise about 40 minutes). A round stopped at the limit returns no result, even when the code is done. Do not wait on a long test run: if a command is still running after a few minutes, stop it and list it in tests as not_run.';
+// brief.regression_tests가 있을 때만 붙인다. 같은 이름의 시험(scripts/x.mjs ↔ tests/x.test.mjs)은 회귀 검사도 맨 먼저 돌리는 가장 가까운 시험이다.
+export const CONTROLLER_REGRESSION='After your round the controller runs the existing test files that reach the files you changed (brief.regression_tests) and sends any regression back to you with its output. Run brief.acceptance_commands, the tests you add and the existing test file named after a module you changed (scripts/x.mjs and tests/x.test.mjs); leave every other existing test file to the controller.';
 // 2026-11-10 L05: 바이너리 항목을 {text:null}로 남긴 구현만 숨김 시험(text===undefined)에 떨어졌고, 리뷰어도 그 차이를 보지 않았다.
 // Canon TDD 가이드의 타입별 경계값 목록을 일꾼과 리뷰어에게 같은 문장으로 준다.
 export const BOUNDARY_ITEMS='null and undefined (an absent value as a missing key versus null), empty strings, arrays and objects, zero, negative and limit numbers, every enum value and both booleans, dates at month and year ends, leap days and time zones, concurrent or repeated runs, and non-ASCII text';
@@ -94,6 +100,7 @@ const IMPLEMENT_ORDERS=[
  WRITE_LIMITS,
  RUN_TESTS,
  FULL_SUITE,
+ ROUND_TIME,
  SAME_FAILURE,
  WORKER_BOUNDARIES,
  ASK_LEAD,
@@ -104,7 +111,7 @@ const IMPLEMENT_ORDERS=[
 // (어떤 테스트를 돌릴지, 같은 실패에서 멈출지, 경계값 목록)은 뺀다. 결과 형식(result_rules)과 수용 안내(ACCEPTANCE)는 그대로다.
 export const LEAN_GOAL='This brief is the whole task: it is done when every success criterion holds. How you get there is yours to decide.';
 export const LEAN_JUDGING='After you return, the lead checks the diff of the tree against your report.';
-const LEAN_ORDERS=[LEAN_GOAL,LEAD_FEEDBACK,WRITE_LIMITS,FULL_SUITE,LEAN_JUDGING,ASK_LEAD,STOP_PROCESSES,PRIOR];
+const LEAN_ORDERS=[LEAN_GOAL,LEAD_FEEDBACK,WRITE_LIMITS,FULL_SUITE,ROUND_TIME,LEAN_JUDGING,ASK_LEAD,STOP_PROCESSES,PRIOR];
 const CONSULT_RULES=[
  'Your FINAL message must be only the filled result_template as one JSON object. No prose around it.',
  'Keep task_id, consult_id and member unchanged. findings use repository-relative file paths; line is 1-based, or 0 when not tied to a line.',
@@ -165,7 +172,7 @@ export function prompt(brief,lease) {
  ...(policy?{coding_policy:{id:policy.id,sha256:policy.sha256,source:policy.source}}:{}),
  ...(lean?{brief_style:'lean'}:{}),
  result_template:{task_id:brief.task_id,round:brief.round,status:'complete',summary:'Describe actual outcome',files_read:[],files_changed:[],commands_run:[],tests:[],unresolved:[],risks:[],needs_lead_decision:false,recommended_next_action:'review',...(repro?{repro_results:[]}:{})},
- result_rules:IMPLEMENT_RULES,instructions:[...commonOrders,...(plain.lead_directed===true?[LEAD_DIRECTED]:[]),...(lean?LEAN_ORDERS:IMPLEMENT_ORDERS),...(plain.design?[WORKER_DESIGN]:[]),...(repro?[WORKER_REPRO]:[]),...(brief.acceptance_commands?[ACCEPTANCE]:[]),...policyOrders]});
+ result_rules:IMPLEMENT_RULES,instructions:[...commonOrders,...(plain.lead_directed===true?[LEAD_DIRECTED]:[]),...(lean?LEAN_ORDERS:IMPLEMENT_ORDERS),...(plain.regression_tests?[CONTROLLER_REGRESSION]:[]),...(plain.design?[WORKER_DESIGN]:[]),...(repro?[WORKER_REPRO]:[]),...(brief.acceptance_commands?[ACCEPTANCE]:[]),...policyOrders]});
 }
 
 export function bashRules(brief) {

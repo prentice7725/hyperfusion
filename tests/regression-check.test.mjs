@@ -96,6 +96,38 @@ test('a failure the budget leaves no time to confirm is unconfirmed, not a regre
  assert.deepEqual(record.unconfirmed,['tests/y.test.mjs']);
 });
 
+// 2026-12-14 large L02 (82ea82c): a 10-minute budget took 29 minutes. adaptive-review.test.mjs (over 5 minutes on that host) timed out
+// on the first run, the rerun and the HEAD copy, about 15 minutes for a "pre-existing" failure with no test names.
+const HANG=testFile("test('hangs',()=>new Promise(()=>{setInterval(()=>{},1000);}));");
+test('a file that times out again with no failing test is unconfirmed without a HEAD run, and every run is recorded',async t=>{
+ const r=repo(t);
+ r.write('tests/hang.test.mjs',HANG);r.write('tests/ok.test.mjs',testFile("test('ok',()=>assert.ok(true));"));
+ r.commit();
+ const record=await runRegression({root:r.root,files:['tests/hang.test.mjs','tests/ok.test.mjs'],command:COMMAND,concurrency:2,file_timeout_ms:1500});
+ assert.equal(record.status,'pass',JSON.stringify(record));
+ assert.equal(record.coverage,'partial');
+ assert.deepEqual(record.timed_out,['tests/hang.test.mjs']);
+ assert.deepEqual(record.unconfirmed,['tests/hang.test.mjs']);
+ assert.deepEqual(record.pre_existing,[]);assert.deepEqual(record.regressions,[]);
+ const hang=record.runs.filter(x=>x.file==='tests/hang.test.mjs');
+ assert.deepEqual(hang.map(x=>x.stage),['first','retry'],'no run on the HEAD copy');
+ assert.ok(hang.every(x=>x.timed_out&&!x.ok&&x.failed===0));
+ assert.deepEqual(record.runs.filter(x=>x.file==='tests/ok.test.mjs').map(x=>[x.stage,x.ok,x.passed]),[['first',true,1]]);
+ assert.ok(record.runs.every(x=>Number.isSafeInteger(x.duration_ms)));
+});
+
+test('past the hard end (twice the budget plus one file timeout) no confirmation run starts',async t=>{
+ const r=repo(t);
+ r.write('tests/hang.test.mjs',HANG);
+ r.commit();
+ const record=await runRegression({root:r.root,files:['tests/hang.test.mjs'],command:COMMAND,concurrency:1,budget_ms:1,file_timeout_ms:1500});
+ assert.equal(record.hard_limit_ms,1502);
+ assert.deepEqual(record.runs.map(x=>x.stage),['first'],JSON.stringify(record.runs));
+ assert.deepEqual(record.unconfirmed,['tests/hang.test.mjs']);
+ assert.deepEqual(record.timed_out,[]);
+ assert.equal(record.status,'pass');assert.equal(record.coverage,'partial');
+});
+
 test('a parallel failure is rerun alone, and only tests that passed on HEAD count as regressions',async t=>{
  const r=repo(t);
  const flag=path.join(r.root,'..',path.basename(r.root)+'-flaky');
