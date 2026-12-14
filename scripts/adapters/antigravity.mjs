@@ -1,5 +1,5 @@
 import {spawnSync} from 'node:child_process';
-import {schemaFor,prompt,bashRules,probe as probeCli,extractResult,ACCEPTANCE,RUN_TESTS,WORKER_REPRO,WORKER_REPRO_UNRUN} from './common.mjs';
+import {schemaFor,prompt,bashRules,probe as probeCli,extractResult,ACCEPTANCE,RUN_TESTS,ROUND_TIME,CONTROLLER_REGRESSION,WORKER_REPRO,WORKER_REPRO_UNRUN} from './common.mjs';
 import {assertCommandLine} from '../platform.mjs';
 import {workerEnv} from '../worker-env.mjs';
 import {memberBinary} from '../member-registry.mjs';
@@ -126,7 +126,8 @@ export function commandOrders(text,rules,brief) {
  const sync='Run every command in the foreground and wait until it exits before your next step. Never start a command in the background, never leave a process running, and never wait for a completion notification: headless mode cannot deliver one, so the run ends with no result.';
  const tests='Do not run brief.acceptance_commands yourself in this headless mode. The controller runs every one of them right after you finish and sends any failure back to you with its output; list them in tests as not_run. Leave the tree clean: no stray untracked files (scratch scripts, logs, test output; new source files the task needs are expected and stay unstaged), and do not touch gitignored files (node_modules, build outputs) unless the brief asks for it, or the controller will refuse to run the tests.';
  const p=JSON.parse(text);
- p.instructions=[...p.instructions.filter(x=>x!==ACCEPTANCE).map(x=>x===RUN_TESTS?CHECK_BY_READING:x===WORKER_REPRO?WORKER_REPRO_UNRUN:x),order,sync,...(brief.acceptance_commands?.length?[tests]:[])];
+ // 시간 제한 문장(오래 도는 명령은 끊으라)과 회귀 안내(수용 명령을 돌리라)는 위의 동기 실행·수용 명령 금지와 부딪쳐 뺀다.
+ p.instructions=[...p.instructions.filter(x=>x!==ACCEPTANCE&&x!==ROUND_TIME&&x!==CONTROLLER_REGRESSION).map(x=>x===RUN_TESTS?CHECK_BY_READING:x===WORKER_REPRO?WORKER_REPRO_UNRUN:x),order,sync,...(brief.acceptance_commands?.length?[tests]:[])];
  return JSON.stringify(p);
 }
 

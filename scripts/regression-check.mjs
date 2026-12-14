@@ -133,26 +133,48 @@ export function classify(final,base) {
 
 // budget_ms: 첫 실행에서 새 파일을 시작하는 시한. 실패 재실행과 HEAD 비교는 그 두 배까지만 시작한다. 시한 때문에 못 돌린 파일은
 // not_run, 확인하지 못한 실패는 unconfirmed로 남기고 회귀로 세지 않는다(나머지는 CI 몫). 둘 중 하나라도 있으면 coverage는 partial이다.
+// 2026-12-14 large L02(82ea82c): 예산 10분에 검사는 29분 걸렸다. 시한은 새 실행의 시작만 막았고, 하나씩 도는 단계의 첫 항목은 시한 뒤에도
+// 5분 제한을 다 썼다. 또 시험 20개에 5분이 넘는 adaptive-review.test.mjs가 첫 실행·재실행·HEAD 비교에서 모두 시간 초과로 끝나
+// 약 15분을 쓰고도 실패한 시험 이름 없이 "원래 실패"로만 남았다. 그래서:
+// - 재실행과 HEAD 비교는 하드 끝(시작 + 2×budget_ms + file_timeout_ms)에서 끊고, 끊긴 실행은 확인하지 못한 것(unconfirmed)으로 센다.
+//   첫 실패 하나는 시한 뒤에도 확인하는 보장(pool의 첫 항목)은 남긴다. 그래야 무거운 첫 실행 뒤에도 회귀가 하나는 잡힌다.
+// - 재실행도 실패한 시험 이름 없이 시간 초과로 끝난 파일은 HEAD 비교를 하지 않고 timed_out·unconfirmed로 남긴다.
+// - 실행마다 단계·시간·시간 초과를 runs에 남긴다. 느린 파일을 기록에서 알아볼 수 있게 한다.
 export async function runRegression({root,files,command,concurrency=defaultConcurrency(),file_timeout_ms=REGRESSION_FILE_TIMEOUT_MS,budget_ms=REGRESSION_BUDGET_MS,base_rev='HEAD'}) {
- const started=Date.now(),confirmBy=started+2*budget_ms;
- const first=await pool(files,concurrency,f=>runFile(root,command,f,file_timeout_ms),started+budget_ms);
+ const started=Date.now(),confirmBy=started+2*budget_ms,hardEnd=confirmBy+file_timeout_ms;
+ const runs=[];
+ const note=(stage,r,cut=false)=>{runs.push({file:r.file,stage,ok:r.ok,timed_out:r.timed_out,...(cut?{cut:true}:{}),duration_ms:r.duration_ms,passed:r.passed.length,failed:r.failed.length});return r;};
+ // 확인 단계의 실행: 하드 끝까지 남은 시간만 준다. 남은 시간이 없거나 그 시간에 끊기면 undefined(시작하지 못한 것과 같다).
+ const confirm=async(stage,dir,f)=>{
+  const left=hardEnd-Date.now();
+  if(left<=0)return undefined;
+  const capped=left<file_timeout_ms,r=await runFile(dir,command,f,capped?left:file_timeout_ms);
+  const cut=capped&&r.timed_out;
+  note(stage,r,cut);
+  return cut?undefined:r;
+ };
+ const first=await pool(files,concurrency,async f=>note('first',await runFile(root,command,f,file_timeout_ms)),started+budget_ms);
  const not_run=files.filter((f,i)=>!first[i]);
  const ran=first.filter(Boolean);
  const failedFirst=ran.filter(r=>!r.ok).map(r=>r.file);
- const retriedAll=await serial(failedFirst,f=>runFile(root,command,f,file_timeout_ms),confirmBy);
+ const retriedAll=await serial(failedFirst,f=>confirm('retry',root,f),confirmBy);
  const unconfirmed=failedFirst.filter((f,i)=>!retriedAll[i]);
  const retried=retriedAll.filter(Boolean);
- const still=retried.filter(r=>!r.ok);
+ const failedAgain=retried.filter(r=>!r.ok);
  const flaky=retried.filter(r=>r.ok).map(r=>r.file);
+ // 이름 없는 시간 초과는 HEAD와 견줄 것이 없다(classify가 회귀로 셀 시험 이름이 없다). 그 비교에 제한 시간 하나를 더 쓰지 않는다.
+ const timed_out=failedAgain.filter(r=>r.timed_out&&!r.failed.length).map(r=>r.file);
+ unconfirmed.push(...timed_out);
+ const still=failedAgain.filter(r=>!timed_out.includes(r.file));
  let baseRuns=new Map(),base_error=null,compared=still;
  if(still.length){
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'hf-regression-base-'));
   try{
    for(const [file,body] of treeFiles(root,base_rev)){const out=path.join(dir,...file.split('/'));fs.mkdirSync(path.dirname(out),{recursive:true});fs.writeFileSync(out,body);}
-   const runs=await serial(still.map(r=>r.file),f=>fs.existsSync(path.join(dir,...f.split('/')))?runFile(dir,command,f,file_timeout_ms):Promise.resolve(null),confirmBy);
-   runs.forEach((r,i)=>{if(r)baseRuns.set(still[i].file,r);});
-   compared=still.filter((r,i)=>runs[i]!==undefined);
-   unconfirmed.push(...still.filter((r,i)=>runs[i]===undefined).map(r=>r.file));
+   const baseAll=await serial(still.map(r=>r.file),f=>fs.existsSync(path.join(dir,...f.split('/')))?confirm('base',dir,f):Promise.resolve(null),confirmBy);
+   baseAll.forEach((r,i)=>{if(r)baseRuns.set(still[i].file,r);});
+   compared=still.filter((r,i)=>baseAll[i]!==undefined);
+   unconfirmed.push(...still.filter((r,i)=>baseAll[i]===undefined).map(r=>r.file));
   }catch(e){base_error=String(e.message??e).slice(0,300);}
   finally{try{fs.rmSync(dir,{recursive:true,force:true,maxRetries:10,retryDelay:500});}catch{}}
  }
@@ -162,9 +184,10 @@ export async function runRegression({root,files,command,concurrency=defaultConcu
  });
  const regressions=failures.filter(f=>f.regression);
  return {status:regressions.length?'fail':'pass',files:files.length,concurrency,budget_ms,duration_ms:Date.now()-started,
-  coverage:not_run.length||unconfirmed.length?'partial':'full',ran:ran.length,not_run_count:not_run.length,not_run:not_run.slice(0,200),unconfirmed,
+  hard_limit_ms:hardEnd-started,
+  coverage:not_run.length||unconfirmed.length?'partial':'full',ran:ran.length,not_run_count:not_run.length,not_run:not_run.slice(0,200),unconfirmed,timed_out,
   passed_first:ran.filter(r=>r.ok).length,flaky,pre_existing:failures.filter(f=>!f.regression).map(f=>({file:f.file,failed:f.failed})),
-  regressions,base_rev,...(base_error?{base_error}:{})};
+  regressions,base_rev,runs,...(base_error?{base_error}:{})};
 }
 
 // 컨트롤러가 일꾼에게 돌려보낼 기계 피드백과 막힌 기준.

@@ -109,6 +109,8 @@ test('every implement brief carries the recorded design with the worker order; a
  assert.deepEqual(read(taskFile(f,'brief-1.json')).design,validDesign(DESIGN));
  const prompt=JSON.parse(read(taskFile(f,'dispatch-1.json')).prompt);
  assert.deepEqual(prompt.brief.design,validDesign(DESIGN));assert.ok(prompt.instructions.includes(WORKER_DESIGN));
+ // 2026-12-14 large L02: a design check "related tests still pass" sent grok into existing test files until the 40-minute limit.
+ assert.match(WORKER_DESIGN,/a check asking existing test files to pass is the controller's regression check when brief\.regression_tests is present/);
  f.finish();
  f.review('redo');
  // The lead copies brief-1.json (which holds the same design) and adds orders: accepted.
