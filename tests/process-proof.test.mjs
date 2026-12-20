@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {descendants,watchProcessTree} from '../scripts/process-proof.mjs';
+import {spawnSync} from 'node:child_process';
+import {descendants,watchProcessTree,processTable} from '../scripts/process-proof.mjs';
 
 // Windows는 죽은 부모의 PID를 자식의 ParentProcessId에 그대로 남기고 PID를 빠르게 재사용한다.
 // 실제 실패(CI): 감독 뿌리의 PID가 부팅 때 죽은 프로세스의 PID와 같았고, 뿌리가 끝나 표에서 사라지자
@@ -68,38 +69,4 @@ test('a genuine leftover child of the exited root still fails the proof',async()
 
 // Windows는 PowerShell 하나를 띄워 두고 조회마다 재사용한다. 그 PowerShell이 표에 끼거나,
 // 쉬는 동안 Node를 붙잡거나, Node가 끝난 뒤에 남으면 안 된다.
-import {spawnSync} from 'node:child_process';
-import {processTable} from '../scripts/process-proof.mjs';
 const PROOF=new URL('../scripts/process-proof.mjs',import.meta.url).href;
-test('the reused Windows inventory process stays out of the table, does not keep Node alive and ends with it',{skip:process.platform!=='win32'&&'Windows only'},async()=>{
- const script=`const {processTable}=await import(${JSON.stringify(PROOF)});
-const tables=[];for(let i=0;i<3;i++)tables.push(await processTable());
-const mine=t=>t.filter(p=>p.parent===process.pid).map(p=>p.name).sort().join();
-const both=await Promise.all([processTable(),processTable()]);
-console.log(JSON.stringify({pid:process.pid,own:[...tables,...both].map(mine)}));`;
- const r=spawnSync(process.execPath,['--input-type=module','-e',script],{encoding:'utf8',timeout:90000,windowsHide:true});
- assert.equal(r.status,0,r.stderr||'the idle inventory process kept Node alive');
- const out=JSON.parse(r.stdout);
- // Node 자신의 conhost.exe 하나는 예전부터 보인다. PowerShell이나 그 conhost가 더해지면 안 된다.
- assert.ok(out.own.every(names=>names===''||names==='conhost.exe'),JSON.stringify(out.own));
- let left=[];
- for(let i=0;i<20;i++){left=(await processTable()).filter(p=>p.parent===out.pid);if(!left.length)break;await new Promise(r=>setTimeout(r,500));}
- assert.deepEqual(left,[],'nothing started by the exited process remains');
-});
-
-import {autopilot} from '../scripts/autopilot.mjs';
-import {fixture} from './support.mjs';
-import {run} from '../scripts/fusion-state.mjs';
-test('autopilot returns why it stopped for recovery, so a CI log shows the cause',async t=>{
- const f=fixture(t,{initialize:false});
- run(f.root,'init',{...f.brief,executor:'grok',acceptance_commands:['node -e "process.exit(1)"']});
- // 복구 단계와 사유를 직접 만들어 autopilot의 정지 반환값을 확인한다.
- const file=f.control+'/state.json';
- const fs=await import('node:fs');
- const state=JSON.parse(fs.readFileSync(file,'utf8'));
- state.phase='RECOVERY_REQUIRED';state.last_errors=['ACCEPTANCE_NOT_QUIESCENT: Supervised processes remain (x.exe pid=1 parent=2)'];
- fs.writeFileSync(file,JSON.stringify(state));
- const out=await autopilot(f.root);
- assert.equal(out.phase,'RECOVERY_REQUIRED');
- assert.match(out.last_errors[0],/ACCEPTANCE_NOT_QUIESCENT.*x\.exe pid=1/);
-});

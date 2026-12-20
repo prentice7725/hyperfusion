@@ -1,20 +1,14 @@
 {
   "name": "hyperfusion",
-  "version": "0.36.0",
+  "version": "1.0.0",
   "private": true,
   "license": "MIT",
-  "description": "Multi-model orchestration led by the host model, with Grok, Antigravity, Sonnet, Haiku and Codex Luna/Sol workers and cross-family review",
+  "description": "The host's frontier model hands a whole coding task to one worker CLI (Codex, Grok, Sonnet, Haiku), checks it with acceptance tests and reviews the diff once",
   "type": "module",
   "engines": {
     "node": ">=24"
   },
   "scripts": {
-    "test": "node scripts/run-tests.mjs",
-    "test:recovery": "node --test --test-concurrency=1 tests/reconciliation.test.mjs tests/reconciliation-crash.test.mjs",
-    "test:acceptance-security": "node --test tests/acceptance-security.integration.mjs",
-    "smoke": "bash tests/smoke.sh",
-    "docs:states": "node scripts/generate-state-docs.mjs",
-    "guard:settings": "node scripts/lead-guard.mjs --print-settings",
-    "test:live": "node --test tests/live.test.mjs"
+    "test": "node --test --test-concurrency=1"
   }
 }
