@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import {spawn} from 'node:child_process';
-import {hash} from './artifact.mjs';
-import {isMain,isWin,killTree} from './platform.mjs';
+import {isMain,isWin,killTree,sha256 as hash} from './platform.mjs';
 import {processTable,watchProcessTree} from './process-proof.mjs';
 import {failureExcerpt,TAIL_CHARS} from './output-excerpt.mjs';
 
