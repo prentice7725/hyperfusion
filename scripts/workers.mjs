@@ -42,8 +42,9 @@ export function command(worker,{repo,prompt,promptFile,session=null,acceptance=[
  const bin=resolveExecutable(worker.name,cliBinary(worker.cli,env));
  if(worker.cli==='codex'){
   const sandbox=env.HF_CODEX_WINDOWS_SANDBOX?['-c',`windows.sandbox="${env.HF_CODEX_WINDOWS_SANDBOX}"`]:[];
-  const args=['exec',...(session?['resume']:[]),'--sandbox','workspace-write','--cd',repo,...(worker.model?['--model',worker.model]:[]),
-   ...(worker.effort?['-c',`model_reasoning_effort="${worker.effort}"`]:[]),...sandbox,'--json',...(session?[session]:[]),'-'];
+  // `codex exec resume` itself rejects --sandbox and --cd, so every option goes before the subcommand.
+  const args=['exec','--sandbox','workspace-write','--cd',repo,...(worker.model?['--model',worker.model]:[]),
+   ...(worker.effort?['-c',`model_reasoning_effort="${worker.effort}"`]:[]),...sandbox,'--json',...(session?['resume',session]:[]),'-'];
   return {bin,args,stdin:prompt,session};
  }
  if(worker.cli==='grok'){
