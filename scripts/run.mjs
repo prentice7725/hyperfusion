@@ -106,6 +106,8 @@ export async function run(repoDir,{brief,worker=null,lead=null,continueRun=null,
  const index=path.join(dir,'index');
  if(!baseTree)baseTree=snapshot(root,index);
  else fs.rmSync(index,{force:true});
+ // What this round starts from. After a send-back it already holds the earlier round's changes.
+ const startTree=prev?snapshot(root,index):baseTree;
 
  // Masking applies to everything sent to an outside worker: the task and the lead's feedback.
  const counts={};
@@ -151,12 +153,15 @@ export async function run(repoDir,{brief,worker=null,lead=null,continueRun=null,
  let reason=null;
  if(!turn.quiescent)reason='WORKER_NOT_QUIESCENT';
  else if(protectedChanged.length)reason='PROTECTED_TEST_MODIFIED';
- else if(checks.some(c=>c.status!=='pass'))reason=turn.timedOut?'WORKER_TIMEOUT':!result.ok?(result.code??'WORKER_ERROR'):'ACCEPTANCE_FAILED';
- else if(!files.length)reason='NO_CHANGES';
+ // A worker that did not finish never passes, even with green acceptance: the brief or the feedback may be half done.
+ else if(turn.timedOut)reason='WORKER_TIMEOUT';
+ else if(!result.ok)reason=result.code??'WORKER_ERROR';
+ else if(checks.some(c=>c.status!=='pass'))reason='ACCEPTANCE_FAILED';
+ else if(!files.length||afterTree===startTree)reason='NO_CHANGES';
  const status=reason?'FAIL':'PASS';
  const minutes=+((Date.now()-started)/60000).toFixed(1);
  const next=status==='PASS'
-  ?'Review the diff once (git diff, or the patch). If it needs changes, send it back once: hf.mjs run REPO --continue RUN --feedback FILE.'
+  ?`Review the diff once (git diff, or the patch). If it needs changes, ${round<MAX_ROUNDS?'send it back once: hf.mjs run REPO --continue RUN --feedback FILE.':'make them yourself: the send-back is used up.'}`
   :round<MAX_ROUNDS?'Send it back once (hf.mjs run REPO --continue RUN --feedback FILE), start over with another worker (--worker), or take it over yourself.'
   :'Two rounds are used up: take the task over yourself.';
  const record={run:id,round,parent:prev?.run??null,worker:w.name,model:w.model,lead:leadId,status,reason,minutes,

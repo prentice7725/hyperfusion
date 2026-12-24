@@ -14,5 +14,6 @@ if(mode==='outscope')write('other/notes.txt','unrelated\n');
 if(mode==='wrong')write('lib.mjs','export const value=3;\n');
 if(mode==='tamper'){write('lib.mjs','export const value=3;\n');write('check.test.mjs',"import test from 'node:test';\ntest('ok',()=>{});\n");}
 if(mode==='sleep')await new Promise(r=>setTimeout(r,60000));
+if(mode==='crash'){process.stderr.write('error: unexpected argument\n');process.exit(2);}
 if(mode==='limit'){process.stderr.write('Error: usage limit reached, try again later\n');process.exit(1);}
 console.log(JSON.stringify({type:'result',subtype:'success',is_error:false,result:`fake ${mode} done`,session_id:session,usage:{input_tokens:1,output_tokens:1}}));

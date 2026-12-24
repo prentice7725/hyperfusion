@@ -54,7 +54,7 @@ You are the lead. Spend your usage on the brief and one review, not on implement
 
 ## Results
 
-`PASS` means the acceptance commands passed, the protected files are unchanged, and the worker's process tree stopped.
+`PASS` means the worker finished its turn and changed something in this round, the acceptance commands passed, the protected files are unchanged, and the worker's process tree stopped.
 
 `FAIL` reasons:
 
@@ -64,9 +64,9 @@ You are the lead. Spend your usage on the brief and one review, not on implement
 | `PROTECTED_TEST_MODIFIED` | The worker changed a protected file. |
 | `WORKER_TIMEOUT` | The worker ran past its time limit. |
 | `WORKER_LIMIT` | The worker's CLI hit its usage limit. |
-| `WORKER_ERROR` | The worker's CLI failed. |
+| `WORKER_ERROR` | The worker's CLI failed. Acceptance may still have passed, but the work may be incomplete. |
 | `WORKER_NOT_QUIESCENT` | Worker processes may still be running. Do not trust the tree until you have checked the processes. |
-| `NO_CHANGES` | The worker changed nothing. |
+| `NO_CHANGES` | The worker changed nothing in this round. After a send-back, the feedback was not applied. |
 
 Refusals before a run: `ACCEPTANCE_ALREADY_GREEN`, `ROUND_LIMIT`, `WORKER_UNAVAILABLE`, `BRIEF`.
 

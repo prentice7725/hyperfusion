@@ -16,8 +16,8 @@ test('codex: new and resumed turns, prompt on stdin, sandbox from the operator v
  assert.ok(a.args.includes('windows.sandbox="mxc"'));
  assert.equal(a.args.at(-1),'-');assert.equal(a.stdin,'P');
  const b=command(w.terra,{...opts,session:'th-1'});
- assert.deepEqual(b.args.slice(0,2),['exec','resume']);
- assert.deepEqual(b.args.slice(-2),['th-1','-']);
+ assert.deepEqual(b.args.slice(0,5),['exec','--sandbox','workspace-write','--cd','/r']);
+ assert.deepEqual(b.args.slice(-3),['resume','th-1','-']);
 });
 
 test('grok and claude: session ids, allowed test commands, blocked git and network tools',()=>{

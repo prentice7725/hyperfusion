@@ -87,6 +87,16 @@ test('one send-back resumes the same session, and a third round is refused',asyn
  await assert.rejects(run(f.root,{continueRun:second.run,feedback:'again',env:f.env('fix')}),{code:'ROUND_LIMIT'});
 });
 
+for(const [mode,reason] of [['crash','WORKER_ERROR'],['noop','NO_CHANGES']])test(`a send-back the worker did not act on (${mode}) fails although acceptance still passes`,async()=>{
+ const f=fixture();
+ const first=await run(f.root,{brief:brief(),worker:'sonnet',env:f.env('fix')});
+ assert.equal(first.status,'PASS',JSON.stringify(first));
+ const second=await run(f.root,{continueRun:first.run,feedback:'add a comment',env:f.env(mode)});
+ assert.equal(second.status,'FAIL',JSON.stringify(second));
+ assert.equal(second.reason,reason);
+ assert.deepEqual(second.acceptance.map(a=>a.status),['pass']);
+});
+
 test('flags files outside the scope',async()=>{
  const f=fixture();
  const r=await run(f.root,{brief:brief({scope:['lib.mjs']}),worker:'sonnet',env:f.env('outscope')});
